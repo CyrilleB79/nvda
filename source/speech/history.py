@@ -7,11 +7,11 @@
 
 from __future__ import annotations
 
-from .commands import CallbackCommand, _CancellableSpeechCommand
-from .types import SpeechSequence
-from .priorities import Spri
-
 import typing
+
+from .commands import CallbackCommand, _CancellableSpeechCommand
+from .priorities import Spri
+from .types import SpeechSequence
 
 if typing.TYPE_CHECKING:
 	from characterProcessing import SymbolLevel
@@ -21,7 +21,7 @@ speechHistoryBuffer: SpeechHistoryBuffer | None = None
 
 
 class SpeechHistoryItem:
-	def __init__(self, seq: SpeechSequence, symbLevel: "SymbolLevel" | None):
+	def __init__(self, seq: SpeechSequence, symbLevel: SymbolLevel | None):
 		if not any(isinstance(item, str) for item in seq):
 			raise ValueError("The speech sequence does not contain any speech")
 		self.seq = [
@@ -47,12 +47,12 @@ class SpeechHistoryBuffer:
 	def addSequence(
 		self,
 		speechSequence: SpeechSequence,
-		symbolLevel: "SymbolLevel" | None,
+		symbolLevel: SymbolLevel | None,
 		priority: Spri,
 	) -> None:
 		import config
-		from scriptHandler import getCurrentScript, getLastScriptRepeatCount
 		from globalCommands import GlobalCommands
+		from scriptHandler import getCurrentScript, getLastScriptRepeatCount
 
 		if (
 			getCurrentScript() == GlobalCommands.script_repeatLastSpokenInformation
