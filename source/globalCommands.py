@@ -5593,23 +5593,25 @@ class GlobalCommands(ScriptableObject):
 		speakOnDemand=True,
 	)
 	def script_repeatLastSpokenInformation(self, gesture: "inputCore.InputGesture") -> None:
-		lastItem = speech.history.speechHistoryBuffer.lastSpeechItem()
-		if not lastItem:
+		currentItem = speech.history.speechHistoryBuffer.currentReviewItem()
+		if not currentItem:
 			return
 		repeats = getLastScriptRepeatCount()
 		if repeats == 0:
-			speech.speak(lastItem.seq, symbolLevel=lastItem.symbLevel)
-			braille.handler.message(lastItem.text)
+			speech.speak(currentItem.seq, symbolLevel=currentItem.symbLevel)
+			braille.handler.message(currentItem.text)
 		elif repeats == 1:
 			from html import escape
 
 			content = "<hr>".join(
 				f"<p>{escape(item.text)}</p>" for item in speech.history.speechHistoryBuffer.items
 			)
-			content += """
-			"""
-			# Translators: title for report last spoken information dialog.
-			title = _("Speech history")
+			if :
+				# Translators: title for report last spoken information dialog when speech history is enabled
+				title = _("Speech history")
+			else:
+				# Translators: title for report last spoken information dialog when speech history is disabled
+				title = _("Last spoken information")
 			ui.browseableMessage(content, title, isHtml=True, copyButton=True, closeButton=True)
 
 	@script(
@@ -5620,30 +5622,30 @@ class GlobalCommands(ScriptableObject):
 	def script_reviewPreviousItemInSpeechHistory(self, gesture):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
-			ui.message("Speech history is disabled. To use it, enable it in Privacy and Security settings.")
+			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
 			return
 		try:
 			item = speech.history.speechHistoryBuffer.reviewPrevious()
 		except LookupError:
-			# Translator: Reported when calling command to review speech history items
+			# Translators: Reported when calling command to review speech history items
 			ui.message(_("No previous item"))
 			return
 		ui.message(item.text)
 
 	@script(
 		# Translators: Description for the command to review next speech history item
-		_("Review the nex item in speech history"),
+		_("Review the next item in speech history"),
 		category=SCRCAT_SPEECH,
 	)
 	def script_reviewNextItemInSpeechHistory(self, gesture):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
-			ui.message("Speech history is disabled. To use it, enable it in Privacy and Security settings.")
+			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
 			return
 		try:
 			item = speech.history.speechHistoryBuffer.reviewNext()
 		except LookupError:
-			# Translator: Reported when calling command to review speech history items
+			# Translators: Reported when calling command to review speech history items
 			ui.message(_("No next item"))
 			return
 		ui.message(item.text)
@@ -5660,7 +5662,7 @@ class GlobalCommands(ScriptableObject):
 		try:
 			item = speech.history.speechHistoryBuffer.currentReviewItem()
 		except LookupError:
-			# Translator: Reported when calling command to review speech history items
+			# Translators: Reported when calling command to review speech history items
 			ui.message(_("Nothing to copy"))
 			return
 		api.copyToClip(item.text, notify=True)
