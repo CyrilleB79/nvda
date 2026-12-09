@@ -35,8 +35,7 @@ class SpeechHistoryItem:
 
 
 class SpeechHistoryBuffer:
-	"""A buffer to store speech history with a review position.
-	"""
+	"""A buffer to store speech history with a review position."""
 
 	def __init__(self):
 		self.items: list[SpeechHistoryItem] = []

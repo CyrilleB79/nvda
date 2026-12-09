@@ -33,7 +33,6 @@ from speech import (
 	sayAll,
 	shortcutKeys,
 )
-from speech.speech import CHUNK_SEPARATOR
 from NVDAObjects import NVDAObject, NVDAObjectTextInfo
 import globalVars
 from logHandler import log, Logger
@@ -5651,7 +5650,9 @@ class GlobalCommands(ScriptableObject):
 
 	@script(
 		# Translators: Description of the command to copy current speech history item
-		_("Copy the last spoken information to the clipboard, or the current item when reviewing speech history."),
+		_(
+			"Copy the last spoken information to the clipboard, or the current item when reviewing speech history.",
+		),
 		gesture="kb:NVDA+control+x",
 		category=SCRCAT_SPEECH,
 	)
