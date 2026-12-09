@@ -5619,6 +5619,10 @@ class GlobalCommands(ScriptableObject):
 		category=SCRCAT_SPEECH,
 	)
 	def script_reviewPreviousItemInSpeechHistory(self, gesture):
+		if not config.conf["coreSpeechHistory"]["enabled"]:
+			# Translators: Reported when trying to review speech history
+			ui.message("Speech history is disabled. To use it, enable it in Privacy and Security settings.")
+			return
 		try:
 			item = speech.history.speechHistoryBuffer.reviewPrevious()
 		except LookupError:
@@ -5633,6 +5637,10 @@ class GlobalCommands(ScriptableObject):
 		category=SCRCAT_SPEECH,
 	)
 	def script_reviewNextItemInSpeechHistory(self, gesture):
+		if not config.conf["coreSpeechHistory"]["enabled"]:
+			# Translators: Reported when trying to review speech history
+			ui.message("Speech history is disabled. To use it, enable it in Privacy and Security settings.")
+			return
 		try:
 			item = speech.history.speechHistoryBuffer.reviewNext()
 		except LookupError:
@@ -5643,35 +5651,18 @@ class GlobalCommands(ScriptableObject):
 
 	@script(
 		# Translators: Description of the command to copy current speech history item
-		_("Copy the last spoken information to the clipboard, or the current item when reviewing speech history."
-		gesture="kb:nvda+control+x",
+		_("Copy the last spoken information to the clipboard, or the current item when reviewing speech history."),
+		gesture="kb:NVDA+control+x",
 		category=SCRCAT_SPEECH,
 	)
-	def script_copyCurrentlyReviewedSpeechHistoryItem(self, gesture):
+	def script_copyLastSpokenInformation(self, gesture: "inputCore.InputGesture") -> None:
 		try:
 			item = speech.history.speechHistoryBuffer.currentReviewItem()
 		except LookupError:
 			# Translator: Reported when calling command to review speech history items
 			ui.message(_("Nothing to copy"))
 			return
-		api.copyToClip(item.text.strip(), notify=True)
-
-	@script(
-		description=_(
-			# Translators: Input help mode message for the command to copy the last spoken information.
-			"Copies the last spoken information to the clipboard.",
-		),
-		gesture="kb:NVDA+control+x",
-		category=SCRCAT_SPEECH,
-	)
-	def script_copyLastSpokenInformation(self, gesture: "inputCore.InputGesture") -> None:
-		lastSpeech = speech.speech._lastSpeech
-		if lastSpeech is None:
-			# Translators: Reported when there is no last spoken information to copy.
-			ui.message(_("Nothing to copy"))
-			return
-		lastSpeechText = CHUNK_SEPARATOR.join(item for item in lastSpeech[0] if isinstance(item, str))
-		api.copyToClip(lastSpeechText, notify=True)
+		api.copyToClip(item.text, notify=True)
 
 
 #: The single global commands instance.

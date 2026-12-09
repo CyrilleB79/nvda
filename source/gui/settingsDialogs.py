@@ -6703,7 +6703,7 @@ class PrivacyAndSecuritySettingsPanel(SettingsPanel):
 		self._clearSpeechHistoryButton.Enable(evt.IsChecked())
 
 	def _onClearSpeechHistory(self, evt: wx.CommandEvent) -> None:
-		speech.history.speechHistoryBuffer.clearSpeechHistory(reportConfirmation=True)
+		speech.history.speechHistoryBuffer.clear(reportConfirmation=True)
 
 	def onDiscard(self):
 		# Restore screen curtain state and setting to the most recently saved baseline,
@@ -6746,8 +6746,10 @@ class PrivacyAndSecuritySettingsPanel(SettingsPanel):
 		speechHistoryEnabled = self._speechHistoryEnabledCheckbox.GetValue()
 		config.conf["coreSpeechHistory"]["enabled"] = speechHistoryEnabled
 		if not speechHistoryEnabled:
-			speech.history._clearSpeechHistory()
-		config.conf["coreSpeechHistory"]["maxSize"] = self._speechHistoryMaxSizeEdit.GetValue()
+			speech.history.speechHistoryBuffer.clear(reportConfirmation=False)
+		maxSize = self._speechHistoryMaxSizeEdit.GetValue()
+		config.conf["coreSpeechHistory"]["maxSize"] = maxSize
+		speech.history.speechHistoryBuffer.trimSpeechHistory(maxSize)
 
 		if screenCurtain.screenCurtain is not None:
 			self._cachedScreenCurtainConfigEnabled = screenCurtain.screenCurtain.settings["enabled"]

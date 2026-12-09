@@ -35,6 +35,9 @@ class SpeechHistoryItem:
 
 
 class SpeechHistoryBuffer:
+	"""A buffer to store speech history with a review position.
+	"""
+
 	def __init__(self):
 		self.items: list[SpeechHistoryItem] = []
 		self.reviewPosition = None
@@ -60,7 +63,7 @@ class SpeechHistoryBuffer:
 		) or getCurrentScript() in [
 			GlobalCommands.script_reviewPreviousItemInSpeechHistory,
 			GlobalCommands.script_reviewNextItemInSpeechHistory,
-			GlobalCommands.script_copyCurrentlyReviewedSpeechHistoryItem,
+			GlobalCommands.script_copyLastSpokenInformation,
 		]:
 			# When calling the scripts to repeat last speech (first call), review it or copy it, we do not store their
 			# speech output
@@ -79,7 +82,7 @@ class SpeechHistoryBuffer:
 		self.items.append(item)
 		self.reviewPosition = len(self.items) - 1
 
-	def clearSpeechHistory(self, reportConfirmation=False):
+	def clear(self, reportConfirmation=False):
 		import ui
 
 		self.items.clear()
@@ -87,6 +90,9 @@ class SpeechHistoryBuffer:
 		if reportConfirmation:
 			# Translators: The message reported when clearing the speech history
 			ui.message(_("Speech history cleared"))
+
+	def trimSpeechHistory(self, maxSize):
+		del self.items[:-maxSize]
 
 	def reviewPrevious(self):
 		if self.reviewPosition is None or self.reviewPosition == 0:
