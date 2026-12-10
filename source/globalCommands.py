@@ -5627,7 +5627,9 @@ class GlobalCommands(ScriptableObject):
 	def script_reviewPreviousItemInSpeechHistory(self, gesture: "inputCore.InputGesture") -> None:
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
-			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
+			ui.message(
+				_("Speech history is disabled. To use it, enable it in Privacy and Security settings."),
+			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():
 			try:
@@ -5646,7 +5648,9 @@ class GlobalCommands(ScriptableObject):
 	def script_reviewNextItemInSpeechHistory(self, gesture: "inputCore.InputGesture") -> None:
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
-			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
+			ui.message(
+				_("Speech history is disabled. To use it, enable it in Privacy and Security settings."),
+			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():
 			try:

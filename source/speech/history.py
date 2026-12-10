@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import typing
-
 from contextlib import contextmanager
 
 from .commands import CallbackCommand, _CancellableSpeechCommand

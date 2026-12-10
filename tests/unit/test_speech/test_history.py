@@ -161,9 +161,8 @@ class TestSpeechHistoryBuffer(unittest.TestCase):
 		self.assertEqual(self.buffer.currentReviewItem().text, "After")
 
 	def test_ignoreSpeechResetsOnException(self):
-		with self.assertRaises(RuntimeError):
-			with self.buffer.ignoreSpeech():
-				raise RuntimeError("Boom")
+		with self.assertRaises(RuntimeError), self.buffer.ignoreSpeech():
+			raise RuntimeError("Boom")
 
 		self.buffer.addSequence(["Recorded"], None, Spri.NORMAL)
 		self.assertEqual([item.text for item in self.buffer.items], ["Recorded"])
