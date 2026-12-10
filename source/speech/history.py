@@ -11,6 +11,7 @@ import typing
 
 from .commands import CallbackCommand, _CancellableSpeechCommand
 from .priorities import Spri
+from .speech import CHUNK_SEPARATOR
 from .types import SpeechSequence
 
 if typing.TYPE_CHECKING:
@@ -31,7 +32,7 @@ class SpeechHistoryItem:
 
 	@property
 	def text(self):
-		return "  ".join(i for i in self.seq if isinstance(i, str))
+		return CHUNK_SEPARATOR.join(i for i in self.seq if isinstance(i, str))
 
 
 class SpeechHistoryBuffer:
@@ -78,6 +79,7 @@ class SpeechHistoryBuffer:
 			maxSpeechBufferLength = 1
 		if len(self.items) >= maxSpeechBufferLength:
 			del self.items[0]
+			del self.items[: len(self.items) - maxSpeechBufferLength + 1]
 		self.items.append(item)
 		self.reviewPosition = len(self.items) - 1
 
