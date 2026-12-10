@@ -130,6 +130,6 @@ class SpeechHistoryBuffer:
 		return self.currentReviewItem()
 
 
-def initialize():
+def initialize() -> None:
 	global speechHistoryBuffer
 	speechHistoryBuffer = SpeechHistoryBuffer()
