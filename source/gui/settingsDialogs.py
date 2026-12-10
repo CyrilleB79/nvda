@@ -6693,7 +6693,7 @@ class PrivacyAndSecuritySettingsPanel(SettingsPanel):
 				"Clear speech history",
 			),
 		)
-		self.bindHelpEvent("ClearSpeechHistory", self._clearSpeechHistoryButton)
+		self.bindHelpEvent("SpeechHistoryClear", self._clearSpeechHistoryButton)
 		self._clearSpeechHistoryButton.Bind(wx.EVT_BUTTON, self._onClearSpeechHistory)
 		speechHistoryGroup.addItem(self._clearSpeechHistoryButton)
 		self._clearSpeechHistoryButton.Enable(self._speechHistoryEnabledCheckbox.IsChecked())

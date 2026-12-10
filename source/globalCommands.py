@@ -5584,16 +5584,22 @@ class GlobalCommands(ScriptableObject):
 
 	@script(
 		description=_(
-			# Translators: Description for the repeat last speech script
-			"Reports the last spoken information, or the current item when reviewing speech history. "
-			"Pressing twice shows the whole speech history in a browsable message.",
+			# Translators: Description for the command to repeat last speech
+			"Repeats the last spoken information. "
+			"Pressing twice shows it in a browseable window; if speech history is enabled the whole history is shown instead.",
 		),
 		gesture="kb:NVDA+x",
 		category=SCRCAT_SPEECH,
 		speakOnDemand=True,
 	)
 	def script_repeatLastSpokenInformation(self, gesture: "inputCore.InputGesture") -> None:
-		currentItem = speech.history.speechHistoryBuffer.currentReviewItem()
+		try:
+			currentItem = speech.history.speechHistoryBuffer.currentReviewItem()
+		except LookupError:
+			# Translators: Reported when calling command to read last spoken information or currently reviewed speech
+			# history item.
+			ui.message(_("Nothing to repeat"))
+			return
 		if not currentItem:
 			return
 		repeats = getLastScriptRepeatCount()
@@ -5606,7 +5612,7 @@ class GlobalCommands(ScriptableObject):
 			content = "<hr>".join(
 				f"<p>{escape(item.text)}</p>" for item in speech.history.speechHistoryBuffer.items
 			)
-			if :
+			if config.conf["coreSpeechHistory"]["enabled"]:
 				# Translators: title for report last spoken information dialog when speech history is enabled
 				title = _("Speech history")
 			else:
@@ -5616,10 +5622,10 @@ class GlobalCommands(ScriptableObject):
 
 	@script(
 		# Translators: Description for the command to review previous speech history item
-		_("Review the previous item in speech history"),
+		description=_("Review the previous item in speech history"),
 		category=SCRCAT_SPEECH,
 	)
-	def script_reviewPreviousItemInSpeechHistory(self, gesture):
+	def script_reviewPreviousItemInSpeechHistory(self, gesture: "inputCore.InputGesture") -> None:
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
@@ -5634,10 +5640,10 @@ class GlobalCommands(ScriptableObject):
 
 	@script(
 		# Translators: Description for the command to review next speech history item
-		_("Review the next item in speech history"),
+		description=_("Review the next item in speech history"),
 		category=SCRCAT_SPEECH,
 	)
-	def script_reviewNextItemInSpeechHistory(self, gesture):
+	def script_reviewNextItemInSpeechHistory(self, gesture: "inputCore.InputGesture") -> None:
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
@@ -5651,9 +5657,9 @@ class GlobalCommands(ScriptableObject):
 		ui.message(item.text)
 
 	@script(
-		# Translators: Description of the command to copy current speech history item
 		_(
-			"Copy the last spoken information to the clipboard, or the current item when reviewing speech history.",
+			# Translators: Description of the command to copy the last spoken information.
+			"Copy the last spoken information to the clipboard.",
 		),
 		gesture="kb:NVDA+control+x",
 		category=SCRCAT_SPEECH,
