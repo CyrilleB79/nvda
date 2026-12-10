@@ -750,8 +750,8 @@ The following commands are available when the speech history feature is enabled:
 |---|---|---|
 | Report the current item in speech history | `NVDA+x` | Repeats the current item when reviewing speech history. Pressing twice displays the entire speech history in a browseable window |
 | Copy the current item in speech history | `NVDA+control+x` | Copies the current item when reviewing speech history |
-| Review the previous item in speech history | None | Select the previous item in speech history and reports it |
-| Review the next item in speech history | None | Select the next item in speech history and reports it |
+| Review the previous item in speech history | None | Selects the previous item in speech history and reports it |
+| Review the next item in speech history | None | Selects the next item in speech history and reports it |
 
 <!-- KC:endInclude -->
 

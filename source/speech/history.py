@@ -31,21 +31,43 @@ class SpeechHistoryItem:
 		self.symbLevel = symbLevel
 
 	@property
-	def text(self):
+	def text(self) -> str:
 		return CHUNK_SEPARATOR.join(i for i in self.seq if isinstance(i, str))
 
 
 class SpeechHistoryBuffer:
-	"""A buffer to store speech history with a review position."""
+	"""A buffer to store speech history with a consistent review position."""
 
 	def __init__(self):
-		self.items: list[SpeechHistoryItem] = []
-		self.reviewPosition = None
+		self._items: list[SpeechHistoryItem] = []
+		self._reviewPosition: int | None = None
 
-	def lastSpeechItem(self):
-		if self.items:
-			return self.items[-1]
-		return None
+	@property
+	def items(self) -> tuple[SpeechHistoryItem, ...]:
+		"""Read-only view of stored speech history items."""
+		return tuple(self._items)
+
+	@property
+	def _maxLength(self) -> int:
+		import config
+
+		if config.conf["coreSpeechHistory"]["enabled"]:
+			return config.conf["coreSpeechHistory"]["maxSize"]
+		return 1
+
+	def _enforceMaxLength(self, maxSize: int | None = None) -> None:
+		"""Trim oldest items to fit within maxSize and keep _reviewPosition valid."""
+		limit = self._maxLength if maxSize is None else maxSize
+		if limit <= 0 or not self._items:
+			self._items.clear()
+			self._reviewPosition = None
+			return
+
+		overflow = len(self._items) - limit
+		if overflow > 0:
+			del self._items[:overflow]
+			if self._reviewPosition is not None:
+				self._reviewPosition = max(0, self._reviewPosition - overflow)
 
 	def addSequence(
 		self,
@@ -53,64 +75,61 @@ class SpeechHistoryBuffer:
 		symbolLevel: SymbolLevel | None,
 		priority: Spri,
 	) -> None:
-		import config
 		from globalCommands import GlobalCommands
 		from scriptHandler import getCurrentScript, getLastScriptRepeatCount
 
+		currentScriptFunc = getattr(getCurrentScript(), "__func__", None)
 		if (
-			getCurrentScript() == GlobalCommands.script_repeatLastSpokenInformation
+			currentScriptFunc == GlobalCommands.script_repeatLastSpokenInformation
 			and getLastScriptRepeatCount() == 0
-		) or getCurrentScript() in [
+		) or currentScriptFunc in (
 			GlobalCommands.script_reviewPreviousItemInSpeechHistory,
 			GlobalCommands.script_reviewNextItemInSpeechHistory,
 			GlobalCommands.script_copyLastSpokenInformation,
-		]:
-			# When calling the scripts to repeat last speech (first call), review it or copy it, we do not store their
-			# speech output
+		):
+			# When calling the scripts to repeat last speech (first call), review it or copy it,
+			# we do not store their speech output.
 			return
+
 		try:
 			item = SpeechHistoryItem(speechSequence, symbolLevel)
 		except ValueError:
 			# Ignore speech sequences that do not contain speech
 			return
-		if config.conf["coreSpeechHistory"]["enabled"]:
-			maxSpeechBufferLength = config.conf["coreSpeechHistory"]["maxSize"]
-		else:
-			maxSpeechBufferLength = 1
-		if len(self.items) >= maxSpeechBufferLength:
-			del self.items[0]
-			del self.items[: len(self.items) - maxSpeechBufferLength + 1]
-		self.items.append(item)
-		self.reviewPosition = len(self.items) - 1
 
-	def clear(self, reportConfirmation=False):
+		self._items.append(item)
+		self._enforceMaxLength()
+		self._reviewPosition = len(self._items) - 1
+
+	def trim(self, maxSize: int | None = None) -> None:
+		"""Trim history to maxSize (or current configured limit if None)."""
+		self._enforceMaxLength(maxSize)
+
+	def clear(self, reportConfirmation: bool = False) -> None:
 		import ui
 
-		self.items.clear()
-		self.reviewPosition = None
+		self._items.clear()
+		self._reviewPosition = None
 		if reportConfirmation:
 			# Translators: The message reported when clearing the speech history
 			ui.message(_("Speech history cleared"))
 
-	def trimSpeechHistory(self, maxSize):
-		del self.items[:-maxSize]
+	def currentReviewItem(self) -> SpeechHistoryItem:
+		if self._reviewPosition is None:
+			raise LookupError("No speech history item available")
+		return self._items[self._reviewPosition]
 
-	def reviewPrevious(self):
-		if self.reviewPosition is None or self.reviewPosition == 0:
-			raise LookupError()
-		self.reviewPosition -= 1
+	def reviewPrevious(self) -> SpeechHistoryItem:
+		if self._reviewPosition is None or self._reviewPosition <= 0:
+			raise LookupError("No previous speech history item")
+		self._reviewPosition -= 1
 		return self.currentReviewItem()
 
-	def reviewNext(self):
-		if self.reviewPosition is None or self.reviewPosition == len(self.items) - 1:
-			raise LookupError()
-		self.reviewPosition += 1
+	def reviewNext(self) -> SpeechHistoryItem:
+		if self._reviewPosition is None or self._reviewPosition >= len(self._items) - 1:
+			raise LookupError("No next speech history item")
+		self._reviewPosition += 1
 		return self.currentReviewItem()
-
-	def currentReviewItem(self):
-		if self.reviewPosition is None:
-			raise LookupError()
-		return self.items[self.reviewPosition]
 
 
 def initialize():

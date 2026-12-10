@@ -6749,7 +6749,7 @@ class PrivacyAndSecuritySettingsPanel(SettingsPanel):
 			speech.history.speechHistoryBuffer.clear(reportConfirmation=False)
 		maxSize = self._speechHistoryMaxSizeEdit.GetValue()
 		config.conf["coreSpeechHistory"]["maxSize"] = maxSize
-		speech.history.speechHistoryBuffer.trimSpeechHistory(maxSize)
+		speech.history.speechHistoryBuffer.trim(maxSize)
 
 		if screenCurtain.screenCurtain is not None:
 			self._cachedScreenCurtainConfigEnabled = screenCurtain.screenCurtain.settings["enabled"]

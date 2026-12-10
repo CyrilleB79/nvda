@@ -5600,8 +5600,6 @@ class GlobalCommands(ScriptableObject):
 			# history item.
 			ui.message(_("Nothing to repeat"))
 			return
-		if not currentItem:
-			return
 		repeats = getLastScriptRepeatCount()
 		if repeats == 0:
 			speech.speak(currentItem.seq, symbolLevel=currentItem.symbLevel)
@@ -5657,7 +5655,7 @@ class GlobalCommands(ScriptableObject):
 		ui.message(item.text)
 
 	@script(
-		_(
+		description=_(
 			# Translators: Description of the command to copy the last spoken information.
 			"Copy the last spoken information to the clipboard.",
 		),
