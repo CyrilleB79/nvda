@@ -5602,7 +5602,8 @@ class GlobalCommands(ScriptableObject):
 			return
 		repeats = getLastScriptRepeatCount()
 		if repeats == 0:
-			speech.speak(currentItem.seq, symbolLevel=currentItem.symbLevel)
+			with speech.history.speechHistoryBuffer.ignoreSpeech():
+				speech.speak(currentItem.seq, symbolLevel=currentItem.symbLevel)
 			braille.handler.message(currentItem.text)
 		elif repeats == 1:
 			from html import escape
@@ -5628,13 +5629,14 @@ class GlobalCommands(ScriptableObject):
 			# Translators: Reported when trying to review speech history
 			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
 			return
-		try:
-			item = speech.history.speechHistoryBuffer.reviewPrevious()
-		except LookupError:
-			# Translators: Reported when calling command to review speech history items
-			ui.message(_("No previous item"))
-			return
-		ui.message(item.text)
+		with speech.history.speechHistoryBuffer.ignoreSpeech():
+			try:
+				item = speech.history.speechHistoryBuffer.reviewPrevious()
+			except LookupError:
+				# Translators: Reported when calling command to review speech history items
+				ui.message(_("No previous item"))
+				return
+			ui.message(item.text)
 
 	@script(
 		# Translators: Description for the command to review next speech history item
@@ -5646,13 +5648,14 @@ class GlobalCommands(ScriptableObject):
 			# Translators: Reported when trying to review speech history
 			ui.message(_("Speech history is disabled. To use it, enable it in Privacy and Security settings."))
 			return
-		try:
-			item = speech.history.speechHistoryBuffer.reviewNext()
-		except LookupError:
-			# Translators: Reported when calling command to review speech history items
-			ui.message(_("No next item"))
-			return
-		ui.message(item.text)
+		with speech.history.speechHistoryBuffer.ignoreSpeech():
+			try:
+				item = speech.history.speechHistoryBuffer.reviewNext()
+			except LookupError:
+				# Translators: Reported when calling command to review speech history items
+				ui.message(_("No next item"))
+				return
+			ui.message(item.text)
 
 	@script(
 		description=_(

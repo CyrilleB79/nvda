@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import typing
 
+from contextlib import contextmanager
+
 from .commands import CallbackCommand, _CancellableSpeechCommand
 from .priorities import Spri
 from .speech import CHUNK_SEPARATOR
@@ -41,6 +43,16 @@ class SpeechHistoryBuffer:
 	def __init__(self):
 		self._items: list[SpeechHistoryItem] = []
 		self._reviewPosition: int | None = None
+		self._ignoreSpeech: bool = False
+
+	@contextmanager
+	def ignoreSpeech(self):
+		"""Context manager to temporarily ignore spoken sequences from being recorded in history."""
+		self._ignoreSpeech = True
+		try:
+			yield
+		finally:
+			self._ignoreSpeech = False
 
 	@property
 	def items(self) -> tuple[SpeechHistoryItem, ...]:
@@ -75,22 +87,8 @@ class SpeechHistoryBuffer:
 		symbolLevel: SymbolLevel | None,
 		priority: Spri,
 	) -> None:
-		from globalCommands import GlobalCommands
-		from scriptHandler import getCurrentScript, getLastScriptRepeatCount
-
-		currentScriptFunc = getattr(getCurrentScript(), "__func__", None)
-		if (
-			currentScriptFunc == GlobalCommands.script_repeatLastSpokenInformation
-			and getLastScriptRepeatCount() == 0
-		) or currentScriptFunc in (
-			GlobalCommands.script_reviewPreviousItemInSpeechHistory,
-			GlobalCommands.script_reviewNextItemInSpeechHistory,
-			GlobalCommands.script_copyLastSpokenInformation,
-		):
-			# When calling the scripts to repeat last speech (first call), review it or copy it,
-			# we do not store their speech output.
+		if self._ignoreSpeech:
 			return
-
 		try:
 			item = SpeechHistoryItem(speechSequence, symbolLevel)
 		except ValueError:
