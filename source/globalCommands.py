@@ -5628,7 +5628,9 @@ class GlobalCommands(ScriptableObject):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(
-				_("Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings."),
+				_(
+					"Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings.",
+				),
 			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():
@@ -5649,7 +5651,9 @@ class GlobalCommands(ScriptableObject):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(
-				_("Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings."),
+				_(
+					"Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings.",
+				),
 			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():
