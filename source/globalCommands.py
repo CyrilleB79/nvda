@@ -5586,7 +5586,7 @@ class GlobalCommands(ScriptableObject):
 		description=_(
 			# Translators: Description for the command to repeat last speech
 			"Repeats the last spoken information. "
-			"Pressing twice shows it in a browseable window; if speech history is enabled the whole history is shown instead.",
+			"Pressing twice shows it in a browseable window; if speech history is enabled, the whole history is shown instead.",
 		),
 		gesture="kb:NVDA+x",
 		category=SCRCAT_SPEECH,
@@ -5628,7 +5628,7 @@ class GlobalCommands(ScriptableObject):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(
-				_("Speech history is disabled. To use it, enable it in Privacy and Security settings."),
+				_("Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings."),
 			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():
@@ -5649,7 +5649,7 @@ class GlobalCommands(ScriptableObject):
 		if not config.conf["coreSpeechHistory"]["enabled"]:
 			# Translators: Reported when trying to review speech history
 			ui.message(
-				_("Speech history is disabled. To use it, enable it in Privacy and Security settings."),
+				_("Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings."),
 			)
 			return
 		with speech.history.speechHistoryBuffer.ignoreSpeech():

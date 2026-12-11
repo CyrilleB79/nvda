@@ -6672,7 +6672,7 @@ class PrivacyAndSecuritySettingsPanel(SettingsPanel):
 		speechHistoryMaxSizeLabelText = _(
 			# Translators: The label for a setting in Privacy settings panel
 			# to define the max size of the speech history buffer
-			"Maximum number of items in memory:",
+			"Maximum number of items to keep:",
 		)
 		minSize = int(config.conf.getConfigValidation(("coreSpeechHistory", "maxSize")).kwargs["min"])
 		maxSize = int(config.conf.getConfigValidation(("coreSpeechHistory", "maxSize")).kwargs["max"])

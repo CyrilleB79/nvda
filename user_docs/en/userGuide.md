@@ -739,24 +739,31 @@ If you only need to switch between a limited subset of speech modes, see [Modes 
 
 ### Speech history {#SpeechHistory}
 
-Speech history allows you to review text that has recently been spoken by NVDA.
-This can be useful if you missed or misheard a spoken message, or if you want to refer back to previous speech output without repeating the original action.
+Speech history lets you review, repeat, or copy text that NVDA has recently spoken.
+This is useful if you missed or misheard a spoken message, or if you want to refer back to previous speech output without repeating the original action.
+It can also serve as an alternative to using the review cursor when you want to copy text where the caret cannot be moved.
 
-The following commands are available when the speech history feature is enabled:
+You can view the entire speech history in a browseable window and navigate through it.
+Alternatively, review commands allow you to step through individual items without opening a dialog, so the system caret and review cursor do not move.
+
+The following commands are available when speech history is enabled:
 
 <!-- KC:beginInclude -->
 
 | Name | Key | Description |
 |---|---|---|
-| Report the current item in speech history | `NVDA+x` | Repeats the current item when reviewing speech history. Pressing twice displays the entire speech history in a browseable window |
-| Copy the current item in speech history | `NVDA+control+x` | Copies the current item when reviewing speech history |
-| Review the previous item in speech history | None | Selects the previous item in speech history and reports it |
-| Review the next item in speech history | None | Selects the next item in speech history and reports it |
+| Repeat last spoken information | `NVDA+x` | Repeats the currently reviewed item in speech history. Pressing twice displays the entire speech history in a browseable window |
+| Copy last spoken information | `NVDA+control+x` | Copies the currently reviewed item in speech history to the clipboard |
+| Review the previous item in speech history | None | Moves to the previous item in speech history and reports it |
+| Review the next item in speech history | None | Moves to the next item in speech history and reports it |
 
 <!-- KC:endInclude -->
 
-The speech history feature is disabled by default for privacy considerations.
-To enable it, set the maximum number of items in history or clear it, go to the dedicated section of [Privacy and Security settings](#PrivacyAndSecuritySettings).
+Speech history is disabled by default for privacy reasons.
+To enable or configure it, go to the Speech history section in [Privacy and Security settings](#PrivacyAndSecuritySettings).
+To be able to step through speech history items without opening a browseable window, you also need to assign gestures to the review commands in the [Input Gestures dialog](#InputGestures).
+
+At any time, you can [clear the speech history](#SpeechHistoryClear) in [Privacy and Security settings](#PrivacyAndSecuritySettings).
 
 ## Navigating with NVDA {#NavigatingWithNVDA}
 
@@ -3001,15 +3008,16 @@ This information greatly aids NV Access to prioritize future development of NVDA
 
 ##### Enable speech history {#SpeechHistoryEnable}
 
-This checkbox controls whether the speech history feature is enabled.
+This checkbox controls whether NVDA records spoken output in speech history.
+If disabled, only the last spoken information can be repeated or copied.
 
-##### Maximum number of items in memory {#SpeechHistoryMaxSize}
+##### Maximum number of items to keep {#SpeechHistoryMaxSize}
 
-This field sets the maximum number of items memorized in speech history when it is enabled.
+This option sets the maximum number of spoken items retained in speech history when the feature is enabled.
 
 ##### Clear speech history {#SpeechHistoryClear}
 
-Pressing this button clears the whole speech history.
+Pressing this button immediately clears all items currently stored in speech history.
 
 #### Vision {#VisionSettings}
 
