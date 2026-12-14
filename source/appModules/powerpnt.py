@@ -1414,23 +1414,28 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	def _get_focusableNVDAObjectAtStart(self):
 		return self.obj.rootNVDAObject
 
-
-
 	def getTextWithFields(self, formatConfig: dict | None = None) -> textInfos.TextInfo.TextWithFieldsT:
 		doc = self.obj.rootNVDAObject.slideDocument
 		text = doc.text
 		startOffset = self._startOffset
 		endOffset = self._endOffset
 
-		if startOffset >= endOffset:
+		if startOffset > endOffset:
 			return []
 
-		# Collect all controlStart and controlEnd events intersecting [startOffset, endOffset)
-		# Event tuple: (offset, isStart, sortOrder, controlField)
-		# At the same offset:
-		#   - controlEnd (isStart=False) comes BEFORE controlStart (isStart=True)
-		#   - controlEnd closes inner spans (higher depth) before outer spans (lower depth)
-		#   - controlStart opens outer spans (lower depth) before inner spans (higher depth)
+		if startOffset == endOffset:
+			enclosing = [s for s in doc.spans if s.start <= startOffset < s.end]
+			enclosing.sort(key=lambda s: (s.depth, s.start))
+			out: textInfos.TextInfo.TextWithFieldsT = []
+			for span in enclosing:
+				fieldCopy = textInfos.ControlField(span.field)
+				if span.start == startOffset:
+					fieldCopy["_startOfNode"] = True
+				out.append(textInfos.FieldCommand("controlStart", fieldCopy))
+			for _span in reversed(enclosing):
+				out.append(textInfos.FieldCommand("controlEnd", None))
+			return out
+
 		events: list[tuple[int, bool, int, textInfos.ControlField | None]] = []
 		for span in doc.spans:
 			if span.end <= startOffset or span.start >= endOffset:
@@ -1445,7 +1450,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 		events.sort(key=lambda e: (e[0], e[1], e[2]))
 
-		out: textInfos.TextInfo.TextWithFieldsT = []
+		out = []
 		curOffset = startOffset
 		for evOffset, isStart, _order, field in events:
 			if evOffset > curOffset:
@@ -1812,8 +1817,8 @@ class SlideShowDocumentBuilder:
 					role=controlTypes.Role.TABLECELL,
 					**{
 						"table-id": tableID,
-						"table-rowindex": r,
-						"table-columnindex": c,
+						"table-rownumber": r,
+						"table-columnnumber": c,
 					},
 				)
 				cellSpan = ControlSpan(start=cellStart, end=cellEnd, field=cellField, depth=3)
@@ -1826,7 +1831,7 @@ class SlideShowDocumentBuilder:
 				rowEnd,
 				textInfos.ControlField(
 					role=controlTypes.Role.TABLEROW,
-					**{"table-id": tableID, "table-rowindex": r},
+					**{"table-id": tableID, "table-rownumber": r},
 				),
 				depth=2,
 			)
