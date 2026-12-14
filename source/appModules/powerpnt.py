@@ -1829,6 +1829,15 @@ class SlideShowDocumentBuilder:
 		except comtypes.COMError:
 			return
 
+		try:
+			firstRow = bool(table.firstRow)
+		except comtypes.COMError:
+			firstRow = False
+		try:
+			firstCol = bool(table.firstCol)
+		except comtypes.COMError:
+			firstCol = False
+
 		tableID = self._nextTableID
 		self._nextTableID += 1
 		self._tableCells[tableID] = {}
@@ -1852,6 +1861,8 @@ class SlideShowDocumentBuilder:
 				return False
 
 		visitedCoords: set[tuple[int, int]] = set()
+		colHeaders: dict[int, str] = {}
+		rowHeaders: dict[int, str] = {}
 
 		for r in range(1, rowCount + 1):
 			rowStart = self._textLen
@@ -1885,6 +1896,14 @@ class SlideShowDocumentBuilder:
 					self._appendNewline()
 				cellEnd = self._textLen
 
+				cellText = "".join(self._chunks)[cellStart:cellEnd].strip()
+				if r == 1 and firstRow and cellText:
+					for dc in range(colSpan):
+						colHeaders[c + dc] = cellText
+				if c == 1 and firstCol and cellText:
+					for dr in range(rowSpan):
+						rowHeaders[r + dr] = cellText
+
 				cellAttrs: dict[str, Any] = {
 					"table-id": tableID,
 					"table-rownumber": r,
@@ -1895,8 +1914,24 @@ class SlideShowDocumentBuilder:
 				if colSpan > 1:
 					cellAttrs["table-columnsspanned"] = colSpan
 
+				if r == 1 and firstRow:
+					cellRole = controlTypes.Role.TABLECOLUMNHEADER
+				elif c == 1 and firstCol:
+					cellRole = controlTypes.Role.TABLEROWHEADER
+				else:
+					cellRole = controlTypes.Role.TABLECELL
+
+				if r > 1 and firstRow:
+					headerText = colHeaders.get(c)
+					if headerText:
+						cellAttrs["table-columnheadertext"] = headerText
+				if c > 1 and firstCol:
+					headerText = rowHeaders.get(r)
+					if headerText:
+						cellAttrs["table-rowheadertext"] = headerText
+
 				cellField = textInfos.ControlField(
-					role=controlTypes.Role.TABLECELL,
+					role=cellRole,
 					**cellAttrs,
 				)
 				cellSpan = ControlSpan(start=cellStart, end=cellEnd, field=cellField, depth=3)
