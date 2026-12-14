@@ -34,7 +34,6 @@ from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
 import braille
-import browseMode
 from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem
 import controlTypes
 from controlTypes import TextPosition
@@ -43,7 +42,7 @@ import scriptHandler
 from locationHelper import RectLTRB, RectLTWH
 from NVDAObjects.window._msOfficeChart import OfficeChart
 from utils.urlUtils import _LinkData
-#zzz from documentBase import _TableCellCoords
+# zzz from documentBase import _TableCellCoords
 
 # Translators: The name of a category of NVDA commands.
 SCRCAT_POWERPOINT = _("PowerPoint")
@@ -1396,8 +1395,6 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 		self.obj._selectionOffsets = (start, end)
 		self.obj._caretOffset = start
 
-
-
 	def _get_boundingRects(self) -> list[RectLTWH]:
 		if self.obj.rootNVDAObject.hasIrrelevantLocation:
 			raise LookupError("Object is off screen, invisible or has no location")
@@ -1580,7 +1577,13 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	# --- Table Navigation (DocumentWithTableNavigation) ---
 
-	def _getTableCellAt(self, tableID: int, startPos: textInfos.TextInfo, row: int, column: int) -> textInfos.TextInfo:
+	def _getTableCellAt(
+		self,
+		tableID: int,
+		startPos: textInfos.TextInfo,
+		row: int,
+		column: int,
+	) -> textInfos.TextInfo:
 		doc = self.rootNVDAObject.slideDocument
 		cellMap = doc.tableCells.get(tableID)
 		if not cellMap:
@@ -1591,7 +1594,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		return self.makeTextInfo(textInfos.offsets.Offsets(cellSpan.start, cellSpan.end))
 
 	# --- Link Activation & Slideshow Gestures ---
-	
+
 	def _activatePosition(self, info: textInfos.TextInfo | None = None):
 		if info is None:
 			info = self.selection
@@ -1602,6 +1605,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 				href = span.field.get("value")
 				if href:
 					import os
+
 					try:
 						os.startfile(href)
 					except OSError:
@@ -1618,7 +1622,10 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	def script_spaceOrNextSlide(self, gesture):
 		offset = self.selection._startOffset
 		doc = self.rootNVDAObject.slideDocument
-		if any(span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end for span in doc.spans):
+		if any(
+			span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end
+			for span in doc.spans
+		):
 			self._activatePosition(self.selection)
 			return
 		self.script_slideChange(gesture)
@@ -1639,7 +1646,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
 
-		__gestures = {  # noqa: RUF012
+		__gestures = {
 			"kb:space": "spaceOrNextSlide",
 			"kb:backspace": "slideChange",
 			"kb:pageUp": "slideChange",
@@ -1854,10 +1861,14 @@ class SlideShowDocumentBuilder:
 
 				# Calculate rowSpan and colSpan for merged cells
 				colSpan = 1
-				while c + colSpan <= colCount and cellGrid.get((r, c + colSpan), (None, None))[1] == cellShapeID:
+				while (
+					c + colSpan <= colCount and cellGrid.get((r, c + colSpan), (None, None))[1] == cellShapeID
+				):
 					colSpan += 1
 				rowSpan = 1
-				while r + rowSpan <= rowCount and cellGrid.get((r + rowSpan, c), (None, None))[1] == cellShapeID:
+				while (
+					r + rowSpan <= rowCount and cellGrid.get((r + rowSpan, c), (None, None))[1] == cellShapeID
+				):
 					rowSpan += 1
 
 				cellStart = self._textLen
