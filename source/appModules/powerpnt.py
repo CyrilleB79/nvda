@@ -1875,10 +1875,16 @@ class SlideShowDocumentBuilder:
 
 				# Detect horizontal and vertical merge spans
 				colSpan = 1
-				while c + colSpan <= colCount and _isSameMergedCell(cellShape, cellGrid.get((r, c + colSpan))):
+				while c + colSpan <= colCount and _isSameMergedCell(
+					cellShape,
+					cellGrid.get((r, c + colSpan)),
+				):
 					colSpan += 1
 				rowSpan = 1
-				while r + rowSpan <= rowCount and _isSameMergedCell(cellShape, cellGrid.get((r + rowSpan, c))):
+				while r + rowSpan <= rowCount and _isSameMergedCell(
+					cellShape,
+					cellGrid.get((r + rowSpan, c)),
+				):
 					rowSpan += 1
 
 				for dr in range(rowSpan):
