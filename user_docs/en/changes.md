@@ -17,6 +17,7 @@ Currently this setting is only supported in Microsoft Word. (#20922, @burrm)
   * Read from the caret to the end of the line
   * Read from the beginning of the line up to the review cursor
   * Read from the review cursor to the end of the line
+* In Microsoft PowerPoint slide show view, the browse mode now supports quick navigation to headings, lists, tables, graphics and links, the elements list dialog, as well as table navigation commands. (#5350, @CyrilleB79)
 
 ### Changes
 
