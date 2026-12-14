@@ -1,5 +1,5 @@
 # A part of NonVisual Desktop Access (NVDA)
-# Copyright (C) 2012-2025 NV Access Limited, Leonard de Ruijter
+# Copyright (C) 2012-2026 NV Access Limited, Leonard de Ruijter, Cyrille Bougot
 # This file is covered by the GNU General Public License.
 # See the file COPYING for more details.
 
@@ -9,6 +9,7 @@ from typing import (  # noqa: I001
 
 import comtypes
 from comtypes.automation import IDispatch
+from dataclasses import dataclass, field
 import comtypes.client
 import ctypes
 
@@ -23,7 +24,7 @@ import speech
 from speech import sayAll
 import winUser
 import msoAutoShapeTypes
-from treeInterceptorHandler import DocumentTreeInterceptor
+#zzz from treeInterceptorHandler import DocumentTreeInterceptor
 from NVDAObjects import NVDAObjectTextInfo
 from displayModel import DisplayModelTextInfo, EditableTextDisplayModelTextInfo
 import textInfos
@@ -34,7 +35,9 @@ from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
 import braille
-from cursorManager import ReviewCursorManager
+#zzz from cursorManager import ReviewCursorManager
+import browseMode
+from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem
 import controlTypes
 from controlTypes import TextPosition
 from logHandler import log
@@ -1354,11 +1357,47 @@ class NotesTextFrame(TextFrame):
 		return self.documentWindow
 
 
+@dataclass
+class ControlSpan:
+	start: int
+	end: int
+	field: textInfos.ControlField
+	depth: int = 0  # Used to ensure outer containers (e.g. TABLE) open before inner ones (TABLECELL)
+
+
+@dataclass
+class SlideShowDocument:
+	text: str
+	spans: list[ControlSpan] = field(default_factory=list)
+	# Maps tableID -> {(row, col): ControlSpan} for fast Ctrl+Alt+Arrow table navigation
+	tableCells: dict[int, dict[tuple[int, int], ControlSpan]] = field(default_factory=dict)
+
+
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
-	"""The TextInfo for Slide Show treeInterceptors. Based on NVDAObjectTextInfo but tweeked to work with TreeInterceptors by using basicText on the treeInterceptor's rootNVDAObject."""
+	"""The TextInfo for Slide Show treeInterceptors. Reads structured spans from slideDocument."""
 
 	def _getStoryText(self):
-		return self.obj.rootNVDAObject.basicText
+		return self.obj.rootNVDAObject.slideDocument.text
+
+	def _getCaretOffset(self) -> int:
+		return getattr(self.obj, "_caretOffset", 0)
+
+	def _setCaretOffset(self, offset: int) -> None:
+		storyLen = self._getStoryLength()
+		self.obj._caretOffset = max(0, min(offset, storyLen))
+		self.obj._selectionOffsets = (self.obj._caretOffset, self.obj._caretOffset)
+
+	def _getSelectionOffsets(self) -> tuple[int, int]:
+		return getattr(self.obj, "_selectionOffsets", (0, 0))
+
+	def _setSelectionOffsets(self, start: int, end: int) -> None:
+		storyLen = self._getStoryLength()
+		start = max(0, min(start, storyLen))
+		end = max(0, min(end, storyLen))
+		self.obj._selectionOffsets = (start, end)
+		self.obj._caretOffset = start
+
+
 
 	def _get_boundingRects(self) -> list[RectLTWH]:
 		if self.obj.rootNVDAObject.hasIrrelevantLocation:
@@ -1370,34 +1409,57 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 			return (0, self._getStoryLength())
 		raise LookupError
 
+	def _get_NVDAObjectAtStart(self):
+		return self.obj.rootNVDAObject
+
+	def _get_focusableNVDAObjectAtStart(self):
+		return self.obj.rootNVDAObject
+
+
+
 	def getTextWithFields(self, formatConfig: dict | None = None) -> textInfos.TextInfo.TextWithFieldsT:
-		fields = self.obj.rootNVDAObject.basicTextFields
-		text = self.obj.rootNVDAObject.basicText
-		out = []
-		textOffset = self._startOffset
-		for fieldOffset, field in fields:
-			if fieldOffset < self._startOffset:
+		doc = self.obj.rootNVDAObject.slideDocument
+		text = doc.text
+		startOffset = self._startOffset
+		endOffset = self._endOffset
+
+		if startOffset >= endOffset:
+			return []
+
+		# Collect all controlStart and controlEnd events intersecting [startOffset, endOffset)
+		# Event tuple: (offset, isStart, sortOrder, controlField)
+		# At the same offset:
+		#   - controlEnd (isStart=False) comes BEFORE controlStart (isStart=True)
+		#   - controlEnd closes inner spans (higher depth) before outer spans (lower depth)
+		#   - controlStart opens outer spans (lower depth) before inner spans (higher depth)
+		events: list[tuple[int, bool, int, textInfos.ControlField | None]] = []
+		for span in doc.spans:
+			if span.end <= startOffset or span.start >= endOffset:
 				continue
-			elif fieldOffset >= self._endOffset:
-				break
-			# Output any text before the field.
-			chunk = text[textOffset:fieldOffset]
-			if chunk:
-				out.append(chunk)
-			# Output the field.
-			out.extend(
-				(
-					# Copy the field so the original isn't modified.
-					textInfos.FieldCommand("controlStart", textInfos.ControlField(field)),
-					" ",
-					textInfos.FieldCommand("controlEnd", None),
-				),
-			)
-			textOffset = fieldOffset + 1
-		# Output any text after all fields in this range.
-		chunk = text[textOffset : self._endOffset]
-		if chunk:
-			out.append(chunk)
+			evStart = max(span.start, startOffset)
+			evEnd = min(span.end, endOffset)
+			fieldCopy = textInfos.ControlField(span.field)
+			if span.start >= startOffset:
+				fieldCopy["_startOfNode"] = True
+			events.append((evStart, True, span.depth, fieldCopy))
+			events.append((evEnd, False, -span.depth, None))
+
+		events.sort(key=lambda e: (e[0], e[1], e[2]))
+
+		out: textInfos.TextInfo.TextWithFieldsT = []
+		curOffset = startOffset
+		for evOffset, isStart, _order, field in events:
+			if evOffset > curOffset:
+				out.append(text[curOffset:evOffset])
+				curOffset = evOffset
+			if isStart:
+				out.append(textInfos.FieldCommand("controlStart", field))
+			else:
+				out.append(textInfos.FieldCommand("controlEnd", None))
+
+		if curOffset < endOffset:
+			out.append(text[curOffset:endOffset])
+
 		return out
 
 	def getMathMl(self, field):
@@ -1413,16 +1475,17 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 			raise LookupError("Couldn't get MathML from MathType")
 
 
-class SlideShowTreeInterceptor(DocumentTreeInterceptor):
-	"""A TreeInterceptor for showing Slide show content. Has no caret navigation, a CursorManager must be used on top."""
+class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
+	"""A BrowseMode TreeInterceptor for Slide show content supporting quick navigation and table navigation."""
+
+	TextInfo = SlideShowTreeInterceptorTextInfo
+	hadFocusOnce = False
 
 	def _get_isAlive(self):
 		return winUser.isWindow(self.rootNVDAObject.windowHandle)
 
 	def __contains__(self, obj):
 		return isinstance(obj, Window) and obj.windowHandle == self.rootNVDAObject.windowHandle
-
-	hadFocusOnce = False
 
 	def event_treeInterceptor_gainFocus(self):
 		braille.handler.handleGainFocus(self)
@@ -1434,19 +1497,21 @@ class SlideShowTreeInterceptor(DocumentTreeInterceptor):
 	def event_gainFocus(self, obj, nextHandler):
 		pass
 
-	TextInfo = SlideShowTreeInterceptorTextInfo
-
 	def makeTextInfo(self, position):
 		return self.TextInfo(self, position)
 
+	def scrollIntoView(self):
+		pass
+
 	def reportNewSlide(self, suppressSayAll: bool = False):
-		"""Reports a new slide, activating say all when appropriate.
-		:param suppressSayAll: When say all should be suppressed always, e.g.
-			because tree interceptor gets focus multiple times.
-		"""
+		"""Reports a new slide, activating say all when appropriate."""
+		# Reset caret to start of the new slide
+		self._caretOffset = 0
+		self._selectionOffsets = (0, 0)
+		firstPos = self.makeTextInfo(textInfos.POSITION_FIRST)
+		self.selection = firstPos
 		doSayAll = not suppressSayAll and config.conf["virtualBuffers"]["autoSayAllOnPageLoad"]
 		if doSayAll:
-			self.makeTextInfo(textInfos.POSITION_FIRST).updateCaret()
 			sayAll.SayAllHandler.readText(sayAll.CURSOR.CARET)
 		else:
 			info = self.selection
@@ -1455,6 +1520,102 @@ class SlideShowTreeInterceptor(DocumentTreeInterceptor):
 			else:
 				info.expand(textInfos.UNIT_LINE)
 				speech.speakTextInfo(info, reason=controlTypes.OutputReason.CARET, unit=textInfos.UNIT_LINE)
+
+	# --- Quick Navigation (_iterNodesByType) ---
+
+	_nodeTypeToRoles: dict[str, set[controlTypes.Role]] = {
+		"heading": {controlTypes.Role.HEADING},
+		"heading1": {controlTypes.Role.HEADING},
+		"heading2": {controlTypes.Role.HEADING},
+		"heading3": {controlTypes.Role.HEADING},
+		"heading4": {controlTypes.Role.HEADING},
+		"heading5": {controlTypes.Role.HEADING},
+		"heading6": {controlTypes.Role.HEADING},
+		"table": {controlTypes.Role.TABLE},
+		"list": {controlTypes.Role.LIST},
+		"listItem": {controlTypes.Role.LISTITEM},
+		"graphic": {controlTypes.Role.GRAPHIC, controlTypes.Role.CHART, controlTypes.Role.DIAGRAM},
+		"link": {controlTypes.Role.LINK},
+	}
+
+	def _iterNodesByType(
+		self,
+		nodeType: str,
+		direction: str = "next",
+		pos: textInfos.TextInfo | None = None,
+	):
+		targetRoles = self._nodeTypeToRoles.get(nodeType)
+		if not targetRoles:
+			return
+		requiredLevel = int(nodeType[-1]) if nodeType.startswith("heading") and len(nodeType) == 8 else None
+
+		doc = self.rootNVDAObject.slideDocument
+		matchingSpans = [
+			span
+			for span in doc.spans
+			if span.field.get("role") in targetRoles
+			and (requiredLevel is None or span.field.get("level") == requiredLevel)
+		]
+
+		if pos is not None:
+			curOffset = pos._startOffset
+			if direction == "next":
+				matchingSpans = [s for s in matchingSpans if s.start > curOffset]
+			elif direction == "previous":
+				matchingSpans = [s for s in matchingSpans if s.start < curOffset]
+				matchingSpans.reverse()
+			elif direction == "up":
+				matchingSpans = [s for s in matchingSpans if s.start < curOffset <= s.end]
+				matchingSpans.reverse()
+		elif direction == "previous":
+			matchingSpans.reverse()
+
+		for span in matchingSpans:
+			info = self.makeTextInfo(textInfos.offsets.Offsets(span.start, span.end))
+			yield TextInfoQuickNavItem(nodeType, self, info)
+
+	# --- Table Navigation (DocumentWithTableNavigation) ---
+
+	def _getTableCellCoords(self, info: textInfos.TextInfo) -> tuple[int, int, int]:
+		offset = info._startOffset
+		doc = self.rootNVDAObject.slideDocument
+		# Find the innermost TABLECELL span containing offset
+		for span in reversed(doc.spans):
+			if span.field.get("role") == controlTypes.Role.TABLECELL and span.start <= offset < span.end:
+				return (
+					span.field["table-id"],
+					span.field["table-rowindex"],
+					span.field["table-columnindex"],
+				)
+		raise LookupError("Not in a table cell")
+
+	def _getTableCellAt(self, tableID: int, startPos: textInfos.TextInfo, row: int, column: int) -> textInfos.TextInfo:
+		doc = self.rootNVDAObject.slideDocument
+		cellMap = doc.tableCells.get(tableID)
+		if not cellMap:
+			raise LookupError(f"Unknown tableID {tableID}")
+		cellSpan = cellMap.get((row, column))
+		if not cellSpan:
+			raise LookupError(f"No cell at ({row}, {column})")
+		return self.makeTextInfo(textInfos.offsets.Offsets(cellSpan.start, cellSpan.end))
+
+	# --- Link Activation & Slideshow Gestures ---
+
+	def activatePosition(self, info: textInfos.TextInfo | None = None):
+		if info is None:
+			info = self.selection
+		offset = info._startOffset
+		doc = self.rootNVDAObject.slideDocument
+		for span in reversed(doc.spans):
+			if span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end:
+				href = span.field.get("value")
+				if href:
+					import os
+					os.startfile(href)
+				return
+		# Fallback: advance slide when pressing Enter/Space outside a link
+		self.rootNVDAObject.ppObjectModel.view.next()
+		self.rootNVDAObject.handleSlideChange()
 
 	@scriptHandler.script(
 		description=_(
@@ -1472,13 +1633,8 @@ class SlideShowTreeInterceptor(DocumentTreeInterceptor):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
 
-
-class ReviewableSlideshowTreeInterceptor(ReviewCursorManager, SlideShowTreeInterceptor):
-	"""A TreeInterceptor for Slide show content but with caret navigation via ReviewCursorManager."""
-
 	__gestures = {  # noqa: RUF012
 		"kb:space": "slideChange",
-		"kb:enter": "slideChange",
 		"kb:backspace": "slideChange",
 		"kb:pageUp": "slideChange",
 		"kb:pageDown": "slideChange",
@@ -1486,10 +1642,299 @@ class ReviewableSlideshowTreeInterceptor(ReviewCursorManager, SlideShowTreeInter
 	}
 
 
+class SlideShowDocumentBuilder:
+	def __init__(self, ppContainer):
+		self.ppContainer = ppContainer
+		self._chunks: list[str] = []
+		self._textLen: int = 0
+		self._spans: list[ControlSpan] = []
+		self._tableCells: dict[int, dict[tuple[int, int], ControlSpan]] = {}
+		self._nextTableID: int = 1
+
+	def _appendText(self, text: str) -> tuple[int, int]:
+		start = self._textLen
+		self._chunks.append(text)
+		self._textLen += len(text)
+		return start, self._textLen
+
+	def _appendNewline(self):
+		if self._textLen > 0 and not self._chunks[-1].endswith("\n"):
+			self._appendText("\n")
+
+	def _addSpan(self, start: int, end: int, controlField: textInfos.ControlField, depth: int = 0):
+		if end > start:
+			self._spans.append(ControlSpan(start=start, end=end, field=controlField, depth=depth))
+
+	def _getHeadingLevel(self, shape) -> int | None:
+		try:
+			if shape.type != msoPlaceholder:
+				return None
+			phType = shape.placeholderFormat.type
+		except comtypes.COMError:
+			return None
+		if phType in (ppPlaceholderTitle, ppPlaceholderCenterTitle, ppPlaceholderVerticalTitle):
+			return 1
+		if phType == ppPlaceholderSubtitle:
+			return 2
+		return None
+
+	def _processTextFrame(self, shape, headingLevel: int | None = None):
+		try:
+			paragraphs = shape.textFrame.textRange.paragraphs()
+		except comtypes.COMError:
+			return
+
+		# Check shape-level hyperlink
+		shapeHref = None
+		try:
+			actionSetting = shape.actionSettings(ppMouseClick)
+			if actionSetting.action == ppActionHyperlink:
+				shapeHref = actionSetting.hyperlink.address
+		except comtypes.COMError:
+			pass
+
+		inList = False
+		listStart = 0
+
+		for p in paragraphs:
+			try:
+				rawText = p.text
+			except comtypes.COMError:
+				continue
+			text = rawText.replace("\x0b", "\n").replace("\r", "\n").rstrip()
+			if not text or text.isspace():
+				continue
+
+			try:
+				bulletFormat = p.paragraphFormat.bullet
+				bulletType = bulletFormat.type
+				bulletText = getBulletText(bulletFormat)
+			except comtypes.COMError:
+				bulletType = 0
+				bulletText = None
+
+			try:
+				indentLevel = p.indentLevel
+			except comtypes.COMError:
+				indentLevel = 1
+
+			# Check paragraph/run-level hyperlink if shape has none
+			href = shapeHref
+			if not href:
+				try:
+					pAction = p.actionSettings(ppMouseClick)
+					if pAction.action == ppActionHyperlink:
+						href = pAction.hyperlink.address
+				except comtypes.COMError:
+					pass
+
+			isBullet = bool(bulletType)
+
+			if inList and not isBullet:
+				self._addSpan(
+					listStart,
+					self._textLen,
+					textInfos.ControlField(role=controlTypes.Role.LIST),
+					depth=1,
+				)
+				inList = False
+
+			if isBullet and not inList:
+				inList = True
+				listStart = self._textLen
+
+			lineText = " ".join(t for t in (bulletText, text) if t)
+			itemStart, itemEnd = self._appendText(lineText)
+			self._appendNewline()
+
+			if headingLevel is not None:
+				self._addSpan(
+					itemStart,
+					itemEnd,
+					textInfos.ControlField(role=controlTypes.Role.HEADING, level=headingLevel),
+					depth=2,
+				)
+			elif isBullet:
+				self._addSpan(
+					itemStart,
+					itemEnd,
+					textInfos.ControlField(role=controlTypes.Role.LISTITEM, level=indentLevel),
+					depth=2,
+				)
+
+			if href:
+				self._addSpan(
+					itemStart,
+					itemEnd,
+					textInfos.ControlField(role=controlTypes.Role.LINK, value=href),
+					depth=3,
+				)
+
+		if inList:
+			self._addSpan(
+				listStart,
+				self._textLen,
+				textInfos.ControlField(role=controlTypes.Role.LIST),
+				depth=1,
+			)
+
+	def _processTable(self, shape):
+		try:
+			table = shape.table
+			rowCount = table.rows.count
+			colCount = table.columns.count
+		except comtypes.COMError:
+			return
+
+		tableID = self._nextTableID
+		self._nextTableID += 1
+		self._tableCells[tableID] = {}
+		tableStart = self._textLen
+
+		for r in range(1, rowCount + 1):
+			rowStart = self._textLen
+			for c in range(1, colCount + 1):
+				try:
+					cell = table.cell(r, c)
+					cellShape = cell.shape
+				except comtypes.COMError:
+					continue
+
+				cellStart = self._textLen
+				if cellShape.hasTextFrame:
+					self._processTextFrame(cellShape)
+				# Ensure empty cells still occupy a navigable character
+				if self._textLen == cellStart:
+					self._appendText(" ")
+					self._appendNewline()
+				cellEnd = self._textLen
+
+				cellField = textInfos.ControlField(
+					role=controlTypes.Role.TABLECELL,
+					**{
+						"table-id": tableID,
+						"table-rowindex": r,
+						"table-columnindex": c,
+					},
+				)
+				cellSpan = ControlSpan(start=cellStart, end=cellEnd, field=cellField, depth=3)
+				self._spans.append(cellSpan)
+				self._tableCells[tableID][(r, c)] = cellSpan
+
+			rowEnd = self._textLen
+			self._addSpan(
+				rowStart,
+				rowEnd,
+				textInfos.ControlField(
+					role=controlTypes.Role.TABLEROW,
+					**{"table-id": tableID, "table-rowindex": r},
+				),
+				depth=2,
+			)
+
+		tableEnd = self._textLen
+		self._addSpan(
+			tableStart,
+			tableEnd,
+			textInfos.ControlField(
+				role=controlTypes.Role.TABLE,
+				**{
+					"table-id": tableID,
+					"table-rowcount": rowCount,
+					"table-columncount": colCount,
+				},
+			),
+			depth=1,
+		)
+
+	def _processShape(self, shape):
+		try:
+			shapeType = shape.type
+		except comtypes.COMError:
+			return
+
+		if shapeType == msoGroup:
+			for child in shape.groupItems:
+				self._processShape(child)
+			return
+
+		if shape.hasTable:
+			self._processTable(shape)
+			return
+
+		if shape.hasTextFrame:
+			headingLevel = self._getHeadingLevel(shape)
+			self._processTextFrame(shape, headingLevel=headingLevel)
+			return
+
+		if shapeType == msoEmbeddedOLEObject:
+			try:
+				oleFormat = shape.OLEFormat
+				if oleFormat.ProgID.startswith(MATHTYPE_PROGID):
+					start, end = self._appendText(" ")
+					self._appendNewline()
+					self._addSpan(
+						start,
+						end,
+						textInfos.ControlField(
+							role=controlTypes.Role.MATH,
+							oleFormat=oleFormat,
+							_startOfNode=True,
+						),
+						depth=1,
+					)
+					return
+			except comtypes.COMError:
+				pass
+
+		# Graphics, charts, diagrams, or shapes with Alt Text
+		label = None
+		try:
+			label = shape.alternativeText
+		except comtypes.COMError:
+			pass
+		if not label:
+			try:
+				label = shape.title
+			except comtypes.COMError:
+				pass
+
+		role = msoShapeTypesToNVDARoles.get(shapeType)
+		if label or role in (controlTypes.Role.GRAPHIC, controlTypes.Role.CHART, controlTypes.Role.DIAGRAM):
+			displayLabel = label or shape.name
+			start, end = self._appendText(displayLabel)
+			self._appendNewline()
+			self._addSpan(
+				start,
+				end,
+				textInfos.ControlField(
+					role=role or controlTypes.Role.GRAPHIC,
+					name=displayLabel,
+				),
+				depth=1,
+			)
+
+	def build(self) -> SlideShowDocument:
+		# Sort shapes visually (top-to-bottom, left-to-right) when coordinates are available
+		shapes = list(self.ppContainer.shapes)
+		try:
+			shapes.sort(key=lambda s: (s.top, s.left))
+		except comtypes.COMError:
+			pass
+
+		for shape in shapes:
+			self._processShape(shape)
+
+		# Sort spans so outer containers (lower depth) come first at identical start offsets
+		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
+		text = "".join(self._chunks).rstrip("\n")
+		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
+
+
 class SlideShowWindow(PaneClassDC):
 	_lastSlideChangeID = None
 
-	treeInterceptorClass = ReviewableSlideshowTreeInterceptor
+	treeInterceptorClass = SlideShowTreeInterceptor
 	notesMode = False  #: If true then speaker notes will be exposed as this object's basicText, rather than the actual slide content.
 
 	def _get_name(self):
@@ -1506,7 +1951,7 @@ class SlideShowWindow(PaneClassDC):
 
 	value = None
 
-	def _getShapeText(self, shape, cellShape=False):
+	def zzz_getShapeText(self, shape, cellShape=False):
 		if shape.hasTextFrame:
 			for p in shape.textFrame.textRange.paragraphs():
 				bulletText = getBulletText(p.paragraphFormat.bullet)
@@ -1554,36 +1999,21 @@ class SlideShowWindow(PaneClassDC):
 			else:
 				yield label
 
-	def _get_basicText(self):
+	def _get_slideDocument(self) -> SlideShowDocument:
 		if not self.currentSlide:
-			return self.name
-		chunks = []
+			return SlideShowDocument(text=self.name)
 		ppObject = self.currentSlide.ppObject
 		if self.notesMode:
 			ppObject = ppObject.notesPage
-		# Maintain a list of fields and the offsets at which they occur.
-		# For now, these are only control fields that consume a space.
-		fields = self.basicTextFields = []
-		# Incrementation of textLen must include line feed added by join.
-		textLen = 0
-		for shape in ppObject.shapes:
-			for chunk in self._getShapeText(shape):
-				if isinstance(chunk, textInfos.ControlField):
-					fields.append((textLen, chunk))
-					chunks.append(" ")
-					textLen += 2
-				else:
-					chunks.append(chunk)
-					textLen += len(chunk) + 1
-		self.basicText = "\n".join(chunks)
-		if not self.basicText:
-			if self.notesMode:
-				# Translators: The message for no notes  for a slide in a slide show
-				self.basicText = _("No notes")
-			else:
-				# Translators: The message for an empty slide in a slide show
-				self.basicText = _("Empty slide")
-		return self.basicText or _("Empty slide")
+		doc = SlideShowDocumentBuilder(ppObject).build()
+		if not doc.text:
+			emptyMsg = _("No notes") if self.notesMode else _("Empty slide")
+			doc = SlideShowDocument(text=emptyMsg)
+		self.slideDocument = doc
+		return doc
+
+	def _get_basicText(self):
+		return self.slideDocument.text
 
 	def handleSlideChange(self):
 		try:
@@ -1594,10 +2024,11 @@ class SlideShowWindow(PaneClassDC):
 		if curSlideChangeID == self._lastSlideChangeID:
 			return
 		self._lastSlideChangeID = curSlideChangeID
-		try:
-			del self.__dict__["basicText"]
-		except KeyError:
-			pass
+		for cacheKey in ("basicText", "slideDocument"):
+			try:
+				del self.__dict__[cacheKey]
+			except KeyError:
+				pass
 		self.reportFocus()
 		self.treeInterceptor.reportNewSlide()
 
