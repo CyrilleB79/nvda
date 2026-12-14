@@ -1646,13 +1646,13 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
 
-		__gestures = {
-			"kb:space": "spaceOrNextSlide",
-			"kb:backspace": "slideChange",
-			"kb:pageUp": "slideChange",
-			"kb:pageDown": "slideChange",
-			"kb:control+shift+s": "toggleNotesMode",
-		}
+	__gestures = {
+		"kb:space": "spaceOrNextSlide",
+		"kb:backspace": "slideChange",
+		"kb:pageUp": "slideChange",
+		"kb:pageDown": "slideChange",
+		"kb:control+shift+s": "toggleNotesMode",
+	}
 
 
 class SlideShowDocumentBuilder:
@@ -1834,46 +1834,52 @@ class SlideShowDocumentBuilder:
 		self._tableCells[tableID] = {}
 		tableStart = self._textLen
 
-		# Pre-scan cell shape IDs to detect merged cells
-		cellGrid: dict[tuple[int, int], tuple[Any, int]] = {}
+		# Fetch cell shapes without touching broken properties like cellShape.id
+		cellGrid: dict[tuple[int, int], Any] = {}
 		for r in range(1, rowCount + 1):
 			for c in range(1, colCount + 1):
 				try:
-					cell = table.cell(r, c)
-					cellShape = cell.shape
-					cellShapeID = cellShape.id
-					cellGrid[(r, c)] = (cellShape, cellShapeID)
+					cellGrid[(r, c)] = table.cell(r, c).shape
 				except comtypes.COMError:
 					pass
 
-		visitedShapeIDs: set[int] = set()
+		def _isSameMergedCell(shapeA: Any, shapeB: Any) -> bool:
+			if shapeA is None or shapeB is None:
+				return False
+			try:
+				return bool(shapeA == shapeB)
+			except comtypes.COMError:
+				return False
+
+		visitedCoords: set[tuple[int, int]] = set()
 
 		for r in range(1, rowCount + 1):
 			rowStart = self._textLen
 			for c in range(1, colCount + 1):
-				entry = cellGrid.get((r, c))
-				if not entry:
+				if (r, c) in visitedCoords:
 					continue
-				cellShape, cellShapeID = entry
-				if cellShapeID in visitedShapeIDs:
+				cellShape = cellGrid.get((r, c))
+				if cellShape is None:
 					continue
-				visitedShapeIDs.add(cellShapeID)
 
-				# Calculate rowSpan and colSpan for merged cells
+				# Detect horizontal and vertical merge spans
 				colSpan = 1
-				while (
-					c + colSpan <= colCount and cellGrid.get((r, c + colSpan), (None, None))[1] == cellShapeID
-				):
+				while c + colSpan <= colCount and _isSameMergedCell(cellShape, cellGrid.get((r, c + colSpan))):
 					colSpan += 1
 				rowSpan = 1
-				while (
-					r + rowSpan <= rowCount and cellGrid.get((r + rowSpan, c), (None, None))[1] == cellShapeID
-				):
+				while r + rowSpan <= rowCount and _isSameMergedCell(cellShape, cellGrid.get((r + rowSpan, c))):
 					rowSpan += 1
 
+				for dr in range(rowSpan):
+					for dc in range(colSpan):
+						visitedCoords.add((r + dr, c + dc))
+
 				cellStart = self._textLen
-				if cellShape.hasTextFrame:
-					self._processTextFrame(cellShape)
+				try:
+					if cellShape.hasTextFrame:
+						self._processTextFrame(cellShape)
+				except comtypes.COMError:
+					pass
 				if self._textLen == cellStart:
 					self._appendText(" ")
 					self._appendNewline()
@@ -1896,7 +1902,6 @@ class SlideShowDocumentBuilder:
 				cellSpan = ControlSpan(start=cellStart, end=cellEnd, field=cellField, depth=3)
 				self._spans.append(cellSpan)
 
-				# Map all covered coordinates to this span so Ctrl+Alt+Arrows resolves every coordinate
 				for dr in range(rowSpan):
 					for dc in range(colSpan):
 						self._tableCells[tableID][(r + dr, c + dc)] = cellSpan
