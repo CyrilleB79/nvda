@@ -1580,19 +1580,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	# --- Table Navigation (DocumentWithTableNavigation) ---
 
-	def zzz_getTableCellCoords(self, info: textInfos.TextInfo) -> "zzz_TableCellCoords":
-		offset = info._startOffset
-		doc = self.rootNVDAObject.slideDocument
-		# Find the innermost TABLECELL span containing offset
-		for span in reversed(doc.spans):
-			if span.field.get("role") == controlTypes.Role.TABLECELL and span.start <= offset < span.end:
-				return _TableCellCoords(
-					tableID=span.field["table-id"],
-					row=span.field["table-rowindex"],
-					col=span.field["table-columnindex"],
-				)
-		raise LookupError("Not in a table cell")
-
 	def _getTableCellAt(self, tableID: int, startPos: textInfos.TextInfo, row: int, column: int) -> textInfos.TextInfo:
 		doc = self.rootNVDAObject.slideDocument
 		cellMap = doc.tableCells.get(tableID)
@@ -1604,8 +1591,8 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		return self.makeTextInfo(textInfos.offsets.Offsets(cellSpan.start, cellSpan.end))
 
 	# --- Link Activation & Slideshow Gestures ---
-
-	def activatePosition(self, info: textInfos.TextInfo | None = None):
+	
+	def _activatePosition(self, info: textInfos.TextInfo | None = None):
 		if info is None:
 			info = self.selection
 		offset = info._startOffset
@@ -1615,11 +1602,26 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 				href = span.field.get("value")
 				if href:
 					import os
-					os.startfile(href)
+					try:
+						os.startfile(href)
+					except OSError:
+						# Internal slide link (e.g. "260,2,Slide Title" -> jump to slide index)
+						parts = href.split(",")
+						if len(parts) >= 2 and parts[1].isdigit():
+							self.rootNVDAObject.ppObjectModel.view.gotoSlide(int(parts[1]))
+							self.rootNVDAObject.handleSlideChange()
 				return
-		# Fallback: advance slide when pressing Enter/Space outside a link
+		# Outside a link: advance to next slide
 		self.rootNVDAObject.ppObjectModel.view.next()
 		self.rootNVDAObject.handleSlideChange()
+
+	def script_spaceOrNextSlide(self, gesture):
+		offset = self.selection._startOffset
+		doc = self.rootNVDAObject.slideDocument
+		if any(span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end for span in doc.spans):
+			self._activatePosition(self.selection)
+			return
+		self.script_slideChange(gesture)
 
 	@scriptHandler.script(
 		description=_(
@@ -1637,13 +1639,13 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
 
-	__gestures = {  # noqa: RUF012
-		"kb:space": "slideChange",
-		"kb:backspace": "slideChange",
-		"kb:pageUp": "slideChange",
-		"kb:pageDown": "slideChange",
-		"kb:control+shift+s": "toggleNotesMode",
-	}
+		__gestures = {  # noqa: RUF012
+			"kb:space": "spaceOrNextSlide",
+			"kb:backspace": "slideChange",
+			"kb:pageUp": "slideChange",
+			"kb:pageDown": "slideChange",
+			"kb:control+shift+s": "toggleNotesMode",
+		}
 
 
 class SlideShowDocumentBuilder:
@@ -1688,12 +1690,11 @@ class SlideShowDocumentBuilder:
 		except comtypes.COMError:
 			return
 
-		# Check shape-level hyperlink
 		shapeHref = None
 		try:
 			actionSetting = shape.actionSettings(ppMouseClick)
 			if actionSetting.action == ppActionHyperlink:
-				shapeHref = actionSetting.hyperlink.address
+				shapeHref = actionSetting.hyperlink.address or actionSetting.hyperlink.subAddress
 		except comtypes.COMError:
 			pass
 
@@ -1722,16 +1723,6 @@ class SlideShowDocumentBuilder:
 			except comtypes.COMError:
 				indentLevel = 1
 
-			# Check paragraph/run-level hyperlink if shape has none
-			href = shapeHref
-			if not href:
-				try:
-					pAction = p.actionSettings(ppMouseClick)
-					if pAction.action == ppActionHyperlink:
-						href = pAction.hyperlink.address
-				except comtypes.COMError:
-					pass
-
 			isBullet = bool(bulletType)
 
 			if inList and not isBullet:
@@ -1747,8 +1738,57 @@ class SlideShowDocumentBuilder:
 				inList = True
 				listStart = self._textLen
 
-			lineText = " ".join(t for t in (bulletText, text) if t)
-			itemStart, itemEnd = self._appendText(lineText)
+			itemStart = self._textLen
+			if bulletText:
+				self._appendText(bulletText + " ")
+
+			# Walk runs inside the paragraph to detect run-level hyperlinks accurately
+			emittedRuns = False
+			try:
+				runs = list(p.runs())
+			except comtypes.COMError:
+				runs = []
+
+			if runs:
+				for run in runs:
+					try:
+						runText = run.text.replace("\x0b", "\n").replace("\r", "\n")
+					except comtypes.COMError:
+						continue
+					# Strip trailing paragraph newline on the last run
+					if run is runs[-1]:
+						runText = runText.rstrip("\n")
+					if not runText:
+						continue
+					emittedRuns = True
+					runStart, runEnd = self._appendText(runText)
+					runHref = shapeHref
+					if not runHref:
+						try:
+							rAction = run.actionSettings(ppMouseClick)
+							if rAction.action == ppActionHyperlink:
+								runHref = rAction.hyperlink.address or rAction.hyperlink.subAddress
+						except comtypes.COMError:
+							pass
+					if runHref:
+						self._addSpan(
+							runStart,
+							runEnd,
+							textInfos.ControlField(role=controlTypes.Role.LINK, value=runHref),
+							depth=3,
+						)
+
+			if not emittedRuns:
+				textStart, textEnd = self._appendText(text)
+				if shapeHref:
+					self._addSpan(
+						textStart,
+						textEnd,
+						textInfos.ControlField(role=controlTypes.Role.LINK, value=shapeHref),
+						depth=3,
+					)
+
+			itemEnd = self._textLen
 			self._appendNewline()
 
 			if headingLevel is not None:
@@ -1764,14 +1804,6 @@ class SlideShowDocumentBuilder:
 					itemEnd,
 					textInfos.ControlField(role=controlTypes.Role.LISTITEM, level=indentLevel),
 					depth=2,
-				)
-
-			if href:
-				self._addSpan(
-					itemStart,
-					itemEnd,
-					textInfos.ControlField(role=controlTypes.Role.LINK, value=href),
-					depth=3,
 				)
 
 		if inList:
@@ -1795,35 +1827,68 @@ class SlideShowDocumentBuilder:
 		self._tableCells[tableID] = {}
 		tableStart = self._textLen
 
+		# Pre-scan cell shape IDs to detect merged cells
+		cellGrid: dict[tuple[int, int], tuple[Any, int]] = {}
 		for r in range(1, rowCount + 1):
-			rowStart = self._textLen
 			for c in range(1, colCount + 1):
 				try:
 					cell = table.cell(r, c)
 					cellShape = cell.shape
+					cellShapeID = cellShape.id
+					cellGrid[(r, c)] = (cellShape, cellShapeID)
 				except comtypes.COMError:
+					pass
+
+		visitedShapeIDs: set[int] = set()
+
+		for r in range(1, rowCount + 1):
+			rowStart = self._textLen
+			for c in range(1, colCount + 1):
+				entry = cellGrid.get((r, c))
+				if not entry:
 					continue
+				cellShape, cellShapeID = entry
+				if cellShapeID in visitedShapeIDs:
+					continue
+				visitedShapeIDs.add(cellShapeID)
+
+				# Calculate rowSpan and colSpan for merged cells
+				colSpan = 1
+				while c + colSpan <= colCount and cellGrid.get((r, c + colSpan), (None, None))[1] == cellShapeID:
+					colSpan += 1
+				rowSpan = 1
+				while r + rowSpan <= rowCount and cellGrid.get((r + rowSpan, c), (None, None))[1] == cellShapeID:
+					rowSpan += 1
 
 				cellStart = self._textLen
 				if cellShape.hasTextFrame:
 					self._processTextFrame(cellShape)
-				# Ensure empty cells still occupy a navigable character
 				if self._textLen == cellStart:
 					self._appendText(" ")
 					self._appendNewline()
 				cellEnd = self._textLen
 
+				cellAttrs: dict[str, Any] = {
+					"table-id": tableID,
+					"table-rownumber": r,
+					"table-columnnumber": c,
+				}
+				if rowSpan > 1:
+					cellAttrs["table-rowsspanned"] = rowSpan
+				if colSpan > 1:
+					cellAttrs["table-columnsspanned"] = colSpan
+
 				cellField = textInfos.ControlField(
 					role=controlTypes.Role.TABLECELL,
-					**{
-						"table-id": tableID,
-						"table-rownumber": r,
-						"table-columnnumber": c,
-					},
+					**cellAttrs,
 				)
 				cellSpan = ControlSpan(start=cellStart, end=cellEnd, field=cellField, depth=3)
 				self._spans.append(cellSpan)
-				self._tableCells[tableID][(r, c)] = cellSpan
+
+				# Map all covered coordinates to this span so Ctrl+Alt+Arrows resolves every coordinate
+				for dr in range(rowSpan):
+					for dc in range(colSpan):
+						self._tableCells[tableID][(r + dr, c + dc)] = cellSpan
 
 			rowEnd = self._textLen
 			self._addSpan(
