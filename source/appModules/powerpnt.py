@@ -24,7 +24,6 @@ import speech
 from speech import sayAll
 import winUser
 import msoAutoShapeTypes
-#zzz from treeInterceptorHandler import DocumentTreeInterceptor
 from NVDAObjects import NVDAObjectTextInfo
 from displayModel import DisplayModelTextInfo, EditableTextDisplayModelTextInfo
 import textInfos
@@ -35,7 +34,6 @@ from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
 import braille
-#zzz from cursorManager import ReviewCursorManager
 import browseMode
 from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem
 import controlTypes
@@ -45,6 +43,7 @@ import scriptHandler
 from locationHelper import RectLTRB, RectLTWH
 from NVDAObjects.window._msOfficeChart import OfficeChart
 from utils.urlUtils import _LinkData
+#zzz from documentBase import _TableCellCoords
 
 # Translators: The name of a category of NVDA commands.
 SCRCAT_POWERPOINT = _("PowerPoint")
@@ -1576,16 +1575,16 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	# --- Table Navigation (DocumentWithTableNavigation) ---
 
-	def _getTableCellCoords(self, info: textInfos.TextInfo) -> tuple[int, int, int]:
+	def zzz_getTableCellCoords(self, info: textInfos.TextInfo) -> "zzz_TableCellCoords":
 		offset = info._startOffset
 		doc = self.rootNVDAObject.slideDocument
 		# Find the innermost TABLECELL span containing offset
 		for span in reversed(doc.spans):
 			if span.field.get("role") == controlTypes.Role.TABLECELL and span.start <= offset < span.end:
-				return (
-					span.field["table-id"],
-					span.field["table-rowindex"],
-					span.field["table-columnindex"],
+				return _TableCellCoords(
+					tableID=span.field["table-id"],
+					row=span.field["table-rowindex"],
+					col=span.field["table-columnindex"],
 				)
 		raise LookupError("Not in a table cell")
 
