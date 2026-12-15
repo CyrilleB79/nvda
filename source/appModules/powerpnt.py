@@ -1463,6 +1463,19 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 		return out
 
+	def _getLinkDataAtCaretPosition(self) -> _LinkData | None:
+		offset = self._getCaretOffset()
+		doc = self.obj.rootNVDAObject.slideDocument
+		for span in reversed(doc.spans):
+			if span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end:
+				href = span.field.get("value")
+				if href:
+					return _LinkData(
+						displayText=doc.text[span.start : span.end],
+						destination=href,
+					)
+		return None
+
 	def getMathMl(self, field):
 		try:
 			import mathType
