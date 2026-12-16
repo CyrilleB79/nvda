@@ -1511,9 +1511,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	def __contains__(self, obj):
 		return isinstance(obj, Window) and obj.windowHandle == self.rootNVDAObject.windowHandle
 	
-	def makeTextInfo(self, position):
-		return self.TextInfo(self, position)
-
 	def scrollIntoView(self):
 		pass
 
@@ -1705,7 +1702,6 @@ class SlideShowDocumentBuilder:
 			return 2
 		return None
 
-zz
 	def _getHyperlinkTarget(self, ppObj: Any) -> str | None:
 		try:
 			actionSetting = ppObj.actionSettings(ppMouseClick)
@@ -2050,19 +2046,19 @@ zz
 
 	def build(self) -> SlideShowDocument:
 		# Sort top-level shapes visually (top-to-bottom, left-to-right) when coordinates are available
- 		shapes = list(self.ppContainer.shapes)
- 		try:
-	 		shapes.sort(key=lambda s: (s.top, s.left))
-	 	except comtypes.COMError:
- 			pass
+		shapes = list(self.ppContainer.shapes)
+		try:
+			shapes.sort(key=lambda s: (s.top, s.left))
+		except comtypes.COMError:
+			pass
 
- 		for shape in walkPpShapeRange(shapes):
-	 		self._processShape(shape)
+		for shape in walkPpShapeRange(shapes):
+			self._processShape(shape)
 
- 		# Sort spans so outer containers (lower depth) come first at identical start offsets
- 		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
- 		text = "".join(self._chunks).rstrip("\n")
- 		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
+		# Sort spans so outer containers (lower depth) come first at identical start offsets
+		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
+		text = "".join(self._chunks).rstrip("\n")
+		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
 
 
 class SlideShowWindow(PaneClassDC):
