@@ -4,9 +4,7 @@
 # See the file COPYING for more details.
 
 import os  # noqa: I001
-from typing import (
-	Any,
-)
+from typing import Any
 
 import comtypes
 from comtypes.automation import IDispatch
@@ -1375,17 +1373,12 @@ class SlideShowDocument:
 
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	"""The TextInfo for Slide Show treeInterceptors. Reads structured spans from slideDocument."""
-	
+
 	def _getStoryText(self):
 		return self.obj.rootNVDAObject.slideDocument.text
 
 	def _getCaretOffset(self) -> int:
 		return getattr(self.obj, "_caretOffset", 0)
-
-	def _setCaretOffset(self, offset: int) -> None:
-		storyLen = self._getStoryLength()
-		self.obj._caretOffset = max(0, min(offset, storyLen))
-		self.obj._selectionOffsets = (self.obj._caretOffset, self.obj._caretOffset)
 
 	def _getSelectionOffsets(self) -> tuple[int, int]:
 		return getattr(self.obj, "_selectionOffsets", (0, 0))
@@ -1510,13 +1503,15 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	def __contains__(self, obj):
 		return isinstance(obj, Window) and obj.windowHandle == self.rootNVDAObject.windowHandle
-	
+
 	def scrollIntoView(self):
 		pass
 
 	def reportNewSlide(self, suppressSayAll: bool = False):
-		"""Reports a new slide, activating say all when appropriate."""
-		# Reset caret to start of the new slide
+		"""Reports a new slide, activating say all when appropriate.
+		:param suppressSayAll: When say all should be suppressed always, e.g.
+			because tree interceptor gets focus multiple times.
+		"""
 		self._caretOffset = 0
 		self._selectionOffsets = (0, 0)
 		firstPos = self.makeTextInfo(textInfos.POSITION_FIRST)
@@ -1545,7 +1540,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	def _get_ElementsListDialog(self):
 		return SlideShowElementsListDialog
-
 
 	def _iterNodesByType(
 		self,
@@ -1607,28 +1601,39 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	# --- Link Activation & Slideshow Gestures ---
 
-	def _activatePosition(self, info: textInfos.TextInfo | None = None):
+	def _activatePosition(self, info: textInfos.TextInfo | None = None) -> bool:
 		if info is None:
 			info = self.selection
 		offset = info._startOffset
 		doc = self.rootNVDAObject.slideDocument
 		for span in reversed(doc.spans):
-			if span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end:
-				href = span.field.get("value")
-				if href:
+			if span.start <= offset < span.end:
+				role = span.field.get("role")
+				if role == controlTypes.Role.MATH:
+					import mathPres
 
 					try:
-						os.startfile(href)
-					except OSError:
-						# Internal slide link (e.g. "260,2,Slide Title" -> jump to slide index)
-						parts = href.split(",")
-						if len(parts) >= 2 and parts[1].isdigit():
-							self.rootNVDAObject.ppObjectModel.view.gotoSlide(int(parts[1]))
-							self.rootNVDAObject.handleSlideChange()
-				return
-		# Outside a link: advance to next slide
-		self.rootNVDAObject.ppObjectModel.view.next()
-		self.rootNVDAObject.handleSlideChange()
+						mathMl = info.getMathMl(span.field)
+						mathPres.interactWithMathMl(mathMl)
+					except (NotImplementedError, LookupError):
+						pass
+					return True
+				if role == controlTypes.Role.LINK:
+					href = span.field.get("value")
+					if href:
+						try:
+							os.startfile(href)
+						except OSError:
+							parts = href.split(",")
+							if len(parts) >= 2 and parts[1].isdigit():
+								self.rootNVDAObject.ppObjectModel.view.gotoSlide(int(parts[1]))
+								self.rootNVDAObject.handleSlideChange()
+					return True
+		return False
+
+	def script_activatePosition(self, gesture):
+		if not self._activatePosition(self.selection):
+			self.script_slideChange(gesture)
 
 	@scriptHandler.script(
 		description=_(
@@ -1646,19 +1651,8 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
 
-	def script_spaceOrNextSlide(self, gesture):
-		offset = self.selection._startOffset
-		doc = self.rootNVDAObject.slideDocument
-		if any(
-			span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end
-			for span in doc.spans
-		):
-			self._activatePosition(self.selection)
-			return
-		self.script_slideChange(gesture)
-
-	__gestures = {
-		"kb:space": "spaceOrNextSlide",
+	__gestures = {  # noqa: RUF012
+		"kb:space": "slideChange",
 		"kb:backspace": "slideChange",
 		"kb:pageUp": "slideChange",
 		"kb:pageDown": "slideChange",
