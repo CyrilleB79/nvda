@@ -1373,18 +1373,6 @@ class SlideShowDocument:
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	"""The TextInfo for Slide Show treeInterceptors. Reads structured spans from slideDocument."""
 	
-	ELEMENTS_LIST_CATEGORIES = (
-		# Translators: The label of a list of headings in the Elements List dialog in PowerPoint slide show.
-		("heading", _("Headings")),
-		# Translators: The label of a list of links in the Elements List dialog in PowerPoint slide show.
-		("link", _("Links")),
-		# Translators: The label of a list of tables in the Elements List dialog in PowerPoint slide show.
-		("table", _("Tables")),
-		# Translators: The label of a list of graphics in the Elements List dialog in PowerPoint slide show.
-		("graphic", _("Graphics")),
-	)
-
-
 	def _getStoryText(self):
 		return self.obj.rootNVDAObject.slideDocument.text
 
@@ -1556,12 +1544,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 	_nodeTypeToRoles: dict[str, set[controlTypes.Role]] = {
 		"heading": {controlTypes.Role.HEADING},
-		"heading1": {controlTypes.Role.HEADING},
-		"heading2": {controlTypes.Role.HEADING},
-		"heading3": {controlTypes.Role.HEADING},
-		"heading4": {controlTypes.Role.HEADING},
-		"heading5": {controlTypes.Role.HEADING},
-		"heading6": {controlTypes.Role.HEADING},
 		"table": {controlTypes.Role.TABLE},
 		"list": {controlTypes.Role.LIST},
 		"listItem": {controlTypes.Role.LISTITEM},
@@ -1579,10 +1561,14 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		direction: str = "next",
 		pos: textInfos.TextInfo | None = None,
 	):
-		targetRoles = self._nodeTypeToRoles.get(nodeType)
+		requiredLevel = None
+		if nodeType.startswith("heading") and nodeType[7:].isdigit():
+			requiredLevel = int(nodeType[7:])
+			targetRoles = {controlTypes.Role.HEADING}
+		else:
+			targetRoles = self._nodeTypeToRoles.get(nodeType)
 		if not targetRoles:
-			return
-		requiredLevel = int(nodeType[-1]) if nodeType.startswith("heading") and len(nodeType) == 8 else None
+			raise NotImplementedError
 
 		doc = self.rootNVDAObject.slideDocument
 		matchingSpans = [
