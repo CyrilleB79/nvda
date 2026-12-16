@@ -34,7 +34,7 @@ from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
 import braille
-from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem
+from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem, ElementsListDialog
 import controlTypes
 from controlTypes import TextPosition
 from logHandler import log
@@ -42,7 +42,6 @@ import scriptHandler
 from locationHelper import RectLTRB, RectLTWH
 from NVDAObjects.window._msOfficeChart import OfficeChart
 from utils.urlUtils import _LinkData
-# zzz from documentBase import _TableCellCoords
 
 # Translators: The name of a category of NVDA commands.
 SCRCAT_POWERPOINT = _("PowerPoint")
@@ -1373,6 +1372,18 @@ class SlideShowDocument:
 
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	"""The TextInfo for Slide Show treeInterceptors. Reads structured spans from slideDocument."""
+	
+	ELEMENTS_LIST_CATEGORIES = (
+		# Translators: The label of a list of headings in the Elements List dialog in PowerPoint slide show.
+		("heading", _("Headings")),
+		# Translators: The label of a list of links in the Elements List dialog in PowerPoint slide show.
+		("link", _("Links")),
+		# Translators: The label of a list of tables in the Elements List dialog in PowerPoint slide show.
+		("table", _("Tables")),
+		# Translators: The label of a list of graphics in the Elements List dialog in PowerPoint slide show.
+		("graphic", _("Graphics")),
+	)
+
 
 	def _getStoryText(self):
 		return self.obj.rootNVDAObject.slideDocument.text
@@ -1489,6 +1500,12 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 			raise LookupError("Couldn't get MathML from MathType")
 
 
+class SlideShowElementsListDialog(ElementsListDialog):
+	ELEMENT_TYPES = tuple(
+		et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading")
+	)
+
+
 class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	"""A BrowseMode TreeInterceptor for Slide show content supporting quick navigation and table navigation."""
 
@@ -1551,6 +1568,10 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		"graphic": {controlTypes.Role.GRAPHIC, controlTypes.Role.CHART, controlTypes.Role.DIAGRAM},
 		"link": {controlTypes.Role.LINK},
 	}
+
+	def _get_ElementsListDialog(self):
+		return SlideShowElementsListDialog
+
 
 	def _iterNodesByType(
 		self,
