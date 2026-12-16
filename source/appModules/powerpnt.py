@@ -32,7 +32,6 @@ import appModuleHandler
 from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
-import braille
 from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem, ElementsListDialog
 import controlTypes
 from controlTypes import TextPosition
@@ -1485,9 +1484,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 
 class SlideShowElementsListDialog(ElementsListDialog):
-	ELEMENT_TYPES = tuple(
-		et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading")
-	)
+	ELEMENT_TYPES = tuple(et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading"))
 
 
 class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
