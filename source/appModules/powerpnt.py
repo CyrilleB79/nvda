@@ -3,7 +3,8 @@
 # This file is covered by the GNU General Public License.
 # See the file COPYING for more details.
 
-from typing import (  # noqa: I001
+import os  # noqa: I001
+from typing import (
 	Any,
 )
 
@@ -252,7 +253,9 @@ msoShapeTypesToNVDARoles = {
 	msoTable: controlTypes.Role.TABLE,
 	msoCanvas: controlTypes.Role.CANVAS,
 	msoDiagram: controlTypes.Role.DIAGRAM,
+	msoSmartArt: controlTypes.Role.DIAGRAM,
 }
+
 
 # PpMouseActivation
 ppMouseClick = 1
@@ -1498,24 +1501,16 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	"""A BrowseMode TreeInterceptor for Slide show content supporting quick navigation and table navigation."""
 
 	TextInfo = SlideShowTreeInterceptorTextInfo
-	hadFocusOnce = False
+
+	def _getInitialCaretPos(self):
+		return textInfos.POSITION_FIRST
 
 	def _get_isAlive(self):
 		return winUser.isWindow(self.rootNVDAObject.windowHandle)
 
 	def __contains__(self, obj):
 		return isinstance(obj, Window) and obj.windowHandle == self.rootNVDAObject.windowHandle
-
-	def event_treeInterceptor_gainFocus(self):
-		braille.handler.handleGainFocus(self)
-		self.rootNVDAObject.reportFocus()
-		self.reportNewSlide(self.hadFocusOnce)
-		if not self.hadFocusOnce:
-			self.hadFocusOnce = True
-
-	def event_gainFocus(self, obj, nextHandler):
-		pass
-
+	
 	def makeTextInfo(self, position):
 		return self.TextInfo(self, position)
 
@@ -1624,7 +1619,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 			if span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end:
 				href = span.field.get("value")
 				if href:
-					import os
 
 					try:
 						os.startfile(href)
@@ -1999,16 +1993,18 @@ class SlideShowDocumentBuilder:
 		except comtypes.COMError:
 			return
 
-		if shapeType == msoGroup:
-			for child in shape.groupItems:
-				self._processShape(child)
-			return
-
 		if shape.hasTable:
 			self._processTable(shape)
 			return
 
 		if shape.hasTextFrame:
+			beforeLen = self._textLen
+			headingLevel = self._getHeadingLevel(shape)
+			self._processTextFrame(shape, headingLevel=headingLevel)
+			if self._textLen > beforeLen:
+				return
+
+		if False: #zzz shape.hasTextFrame:
 			headingLevel = self._getHeadingLevel(shape)
 			self._processTextFrame(shape, headingLevel=headingLevel)
 			return
@@ -2060,7 +2056,7 @@ class SlideShowDocumentBuilder:
 				depth=1,
 			)
 
-	def build(self) -> SlideShowDocument:
+	def zzz_build(self) -> SlideShowDocument:
 		# Sort shapes visually (top-to-bottom, left-to-right) when coordinates are available
 		shapes = list(self.ppContainer.shapes)
 		try:
@@ -2075,6 +2071,22 @@ class SlideShowDocumentBuilder:
 		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
 		text = "".join(self._chunks).rstrip("\n")
 		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
+
+	def build(self) -> SlideShowDocument:
+ 		# Sort top-level shapes visually (top-to-bottom, left-to-right) when coordinates are available
+ 		shapes = list(self.ppContainer.shapes)
+ 		try:
+	 		shapes.sort(key=lambda s: (s.top, s.left))
+	 	except comtypes.COMError:
+ 			pass
+
+ 		for shape in walkPpShapeRange(shapes):
+	 		self._processShape(shape)
+
+ 		# Sort spans so outer containers (lower depth) come first at identical start offsets
+ 		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
+ 		text = "".join(self._chunks).rstrip("\n")
+ 		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
 
 
 class SlideShowWindow(PaneClassDC):
