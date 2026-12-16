@@ -1362,6 +1362,14 @@ class ControlSpan:
 	field: textInfos.ControlField
 	depth: int = 0  # Used to ensure outer containers (e.g. TABLE) open before inner ones (TABLECELL)
 
+@dataclass
+class LocationSpan:
+	start: int
+	end: int
+	textRange: Any = None  # PowerPoint COM TextRange for lazy character-level bounds
+	comStartOffset: int = 0  # Offset delta if bullet prefix was prepended
+	fallbackShape: Any = None  # Shape or cell shape for fallback bounding box
+
 
 @dataclass
 class SlideShowDocument:
@@ -1369,6 +1377,10 @@ class SlideShowDocument:
 	spans: list[ControlSpan] = field(default_factory=list)
 	# Maps tableID -> {(row, col): ControlSpan} for fast Ctrl+Alt+Arrow table navigation
 	tableCells: dict[int, dict[tuple[int, int], ControlSpan]] = field(default_factory=dict)
+	locations: list[LocationSpan] = field(default_factory=list)
+	scale: float | None = None
+	originX: float = 0.0
+	originY: float = 0.0
 
 
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
@@ -1390,11 +1402,58 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 		self.obj._selectionOffsets = (start, end)
 		self.obj._caretOffset = start
 
+	def _toScreenRect(
+		self,
+		doc: SlideShowDocument,
+		ptLeft: float,
+		ptTop: float,
+		ptWidth: float,
+		ptHeight: float,
+	) -> RectLTWH:
+		return RectLTWH(
+			round(doc.originX + ptLeft * doc.scale),
+			round(doc.originY + ptTop * doc.scale),
+			max(1, round(ptWidth * doc.scale)),
+			max(1, round(ptHeight * doc.scale)),
+		)
+	
 	def _get_boundingRects(self) -> list[RectLTWH]:
 		if self.obj.rootNVDAObject.hasIrrelevantLocation:
 			raise LookupError("Object is off screen, invisible or has no location")
+		doc = self.obj.rootNVDAObject.slideDocument
+		if doc.scale is None:
+			return [self.obj.rootNVDAObject.location]
+	
+		start = self._startOffset
+		end = max(start + 1, self._endOffset)
+		for loc in doc.locations:
+			if loc.start <= start < loc.end:
+				if loc.textRange is not None:
+					localStart = max(1, start - loc.start - loc.comStartOffset + 1)
+					localLen = max(1, min(end, loc.end) - max(start, loc.start + loc.comStartOffset))
+					try:
+						charRange = loc.textRange.characters(localStart, localLen)
+						return [
+							self._toScreenRect(
+								doc,
+								charRange.boundLeft,
+								charRange.boundTop,
+								charRange.boundWidth,
+								charRange.boundHeight,
+							),
+						]
+					except comtypes.COMError:
+						pass
+				if loc.fallbackShape is not None:
+					try:
+						s = loc.fallbackShape
+						return [self._toScreenRect(doc, s.left, s.top, s.width, s.height)]
+					except comtypes.COMError:
+						pass
+				break
+	
 		return [self.obj.rootNVDAObject.location]
-
+	
 	def _getOffsetsFromNVDAObject(self, obj):
 		if obj == self.obj.rootNVDAObject:
 			return (0, self._getStoryLength())
@@ -1661,13 +1720,29 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 
 class SlideShowDocumentBuilder:
-	def __init__(self, ppContainer):
+	def __init__(self, ppContainer, windowLocation: RectLTWH | None = None, isNotes: bool = False):
+	
 		self.ppContainer = ppContainer
 		self._chunks: list[str] = []
 		self._textLen: int = 0
 		self._spans: list[ControlSpan] = []
 		self._tableCells: dict[int, dict[tuple[int, int], ControlSpan]] = {}
 		self._nextTableID: int = 1
+		self._locations: list[LocationSpan] = []
+		self._scale: float | None = None
+		self._originX: float = 0.0
+		self._originY: float = 0.0
+		if windowLocation and not isNotes:
+			try:
+				pres = ppContainer.parent
+				slideW = pres.pageSetup.slideWidth
+				slideH = pres.pageSetup.slideHeight
+				if slideW > 0 and slideH > 0:
+					self._scale = min(windowLocation.width / slideW, windowLocation.height / slideH)
+					self._originX = windowLocation.left + (windowLocation.width - slideW * self._scale) / 2.0
+					self._originY = windowLocation.top + (windowLocation.height - slideH * self._scale) / 2.0
+			except comtypes.COMError:
+				pass
 
 	def _appendText(self, text: str) -> tuple[int, int]:
 		start = self._textLen
@@ -1756,6 +1831,7 @@ class SlideShowDocumentBuilder:
 			itemStart = self._textLen
 			if bulletText:
 				self._appendText(bulletText + " ")
+			textStart = self._textLen
 
 			# Walk runs inside the paragraph to detect run-level hyperlinks accurately
 			emittedRuns = False
@@ -1797,6 +1873,15 @@ class SlideShowDocumentBuilder:
 					)
 
 			itemEnd = self._textLen
+			self._locations.append(
+				LocationSpan(
+					start=itemStart,
+					end=self._textLen,
+					textRange=p,
+					comStartOffset=textStart - itemStart,
+					fallbackShape=shape,
+				),
+			)
 			self._appendNewline()
 
 			if headingLevel is not None:
@@ -2052,7 +2137,15 @@ class SlideShowDocumentBuilder:
 		# Sort spans so outer containers (lower depth) come first at identical start offsets
 		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
 		text = "".join(self._chunks).rstrip("\n")
-		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
+		return SlideShowDocument(
+			text=text,
+			spans=self._spans,
+			tableCells=self._tableCells,
+			locations=self._locations,
+			scale=self._scale,
+			originX=self._originX,
+			originY=self._originY,
+		)
 
 
 class SlideShowWindow(PaneClassDC):
@@ -2081,7 +2174,11 @@ class SlideShowWindow(PaneClassDC):
 		ppObject = self.currentSlide.ppObject
 		if self.notesMode:
 			ppObject = ppObject.notesPage
-		doc = SlideShowDocumentBuilder(ppObject).build()
+		doc = SlideShowDocumentBuilder(
+			ppObject,
+			windowLocation=self.location,
+			isNotes=self.notesMode,
+		).build()
 		if not doc.text:
 			emptyMsg = _("No notes") if self.notesMode else _("Empty slide")
 			doc = SlideShowDocument(text=emptyMsg)
