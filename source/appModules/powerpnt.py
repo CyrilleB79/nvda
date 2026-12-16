@@ -32,7 +32,6 @@ import appModuleHandler
 from NVDAObjects.IAccessible import IAccessible
 from NVDAObjects.window import Window
 from NVDAObjects.behaviors import EditableTextWithoutAutoSelectDetection, EditableText
-import braille
 from browseMode import BrowseModeDocumentTreeInterceptor, TextInfoQuickNavItem, ElementsListDialog
 import controlTypes
 from controlTypes import TextPosition
@@ -1362,6 +1361,7 @@ class ControlSpan:
 	field: textInfos.ControlField
 	depth: int = 0  # Used to ensure outer containers (e.g. TABLE) open before inner ones (TABLECELL)
 
+
 @dataclass
 class LocationSpan:
 	start: int
@@ -1416,14 +1416,14 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 			max(1, round(ptWidth * doc.scale)),
 			max(1, round(ptHeight * doc.scale)),
 		)
-	
+
 	def _get_boundingRects(self) -> list[RectLTWH]:
 		if self.obj.rootNVDAObject.hasIrrelevantLocation:
 			raise LookupError("Object is off screen, invisible or has no location")
 		doc = self.obj.rootNVDAObject.slideDocument
 		if doc.scale is None:
 			return [self.obj.rootNVDAObject.location]
-	
+
 		start = self._startOffset
 		end = max(start + 1, self._endOffset)
 		for loc in doc.locations:
@@ -1451,9 +1451,9 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 					except comtypes.COMError:
 						pass
 				break
-	
+
 		return [self.obj.rootNVDAObject.location]
-	
+
 	def _getOffsetsFromNVDAObject(self, obj):
 		if obj == self.obj.rootNVDAObject:
 			return (0, self._getStoryLength())
@@ -1544,9 +1544,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 
 class SlideShowElementsListDialog(ElementsListDialog):
-	ELEMENT_TYPES = tuple(
-		et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading")
-	)
+	ELEMENT_TYPES = tuple(et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading"))
 
 
 class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
@@ -1721,7 +1719,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 class SlideShowDocumentBuilder:
 	def __init__(self, ppContainer, windowLocation: RectLTWH | None = None, isNotes: bool = False):
-	
+
 		self.ppContainer = ppContainer
 		self._chunks: list[str] = []
 		self._textLen: int = 0
