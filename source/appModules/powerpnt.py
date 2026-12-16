@@ -2111,54 +2111,6 @@ class SlideShowWindow(PaneClassDC):
 
 	value = None
 
-	def zzz_getShapeText(self, shape, cellShape=False):
-		if shape.hasTextFrame:
-			for p in shape.textFrame.textRange.paragraphs():
-				bulletText = getBulletText(p.paragraphFormat.bullet)
-				text = p.text.replace("\x0b", "\n")
-				text = text.replace("\r", "\n")
-				text = text.rstrip()
-				text = " ".join([t for t in (bulletText, text) if t])
-				if text and not text.isspace():
-					yield text
-			return
-		if cellShape:
-			return
-		shapeType = shape.type
-		if shapeType == msoGroup:
-			for childShape in shape.groupItems:
-				for chunk in self._getShapeText(childShape):
-					yield chunk
-			return
-		if shape.hasTable:
-			table = shape.table
-			for row in table.rows:
-				for cell in row.cells:
-					for chunk in self._getShapeText(cell.shape, cellShape=True):
-						yield chunk
-			return
-		if shapeType == msoEmbeddedOLEObject:
-			oleFormat = shape.OLEFormat
-			if oleFormat.ProgID.startswith(MATHTYPE_PROGID):
-				yield textInfos.ControlField(
-					role=controlTypes.Role.MATH,
-					oleFormat=oleFormat,
-					_startOfNode=True,
-				)
-			return
-		label = shape.alternativeText
-		if not label:
-			try:
-				label = shape.title
-			except comtypes.COMError:
-				pass
-		if label:
-			typeName = " ".join(shape.name.split(" ")[:-1])
-			if typeName and not typeName.isspace():
-				yield "%s %s" % (typeName, label)  # noqa: UP031
-			else:
-				yield label
-
 	def _get_slideDocument(self) -> SlideShowDocument:
 		if not self.currentSlide:
 			return SlideShowDocument(text=self.name)
