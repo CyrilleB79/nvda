@@ -1633,17 +1633,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		self.rootNVDAObject.ppObjectModel.view.next()
 		self.rootNVDAObject.handleSlideChange()
 
-	def script_spaceOrNextSlide(self, gesture):
-		offset = self.selection._startOffset
-		doc = self.rootNVDAObject.slideDocument
-		if any(
-			span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end
-			for span in doc.spans
-		):
-			self._activatePosition(self.selection)
-			return
-		self.script_slideChange(gesture)
-
 	@scriptHandler.script(
 		description=_(
 			# Translators: The description for a script
@@ -1659,6 +1648,17 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	def script_slideChange(self, gesture):
 		gesture.send()
 		self.rootNVDAObject.handleSlideChange()
+
+	def script_spaceOrNextSlide(self, gesture):
+		offset = self.selection._startOffset
+		doc = self.rootNVDAObject.slideDocument
+		if any(
+			span.field.get("role") == controlTypes.Role.LINK and span.start <= offset < span.end
+			for span in doc.spans
+		):
+			self._activatePosition(self.selection)
+			return
+		self.script_slideChange(gesture)
 
 	__gestures = {
 		"kb:space": "spaceOrNextSlide",
@@ -1705,19 +1705,23 @@ class SlideShowDocumentBuilder:
 			return 2
 		return None
 
+zz
+	def _getHyperlinkTarget(self, ppObj: Any) -> str | None:
+		try:
+			actionSetting = ppObj.actionSettings(ppMouseClick)
+			if actionSetting.action == ppActionHyperlink:
+				return actionSetting.hyperlink.address or actionSetting.hyperlink.subAddress
+		except comtypes.COMError:
+			pass
+		return None
+
 	def _processTextFrame(self, shape, headingLevel: int | None = None):
 		try:
 			paragraphs = shape.textFrame.textRange.paragraphs()
 		except comtypes.COMError:
 			return
 
-		shapeHref = None
-		try:
-			actionSetting = shape.actionSettings(ppMouseClick)
-			if actionSetting.action == ppActionHyperlink:
-				shapeHref = actionSetting.hyperlink.address or actionSetting.hyperlink.subAddress
-		except comtypes.COMError:
-			pass
+		shapeHref = self._getHyperlinkTarget(shape)
 
 		inList = False
 		listStart = 0
@@ -1783,14 +1787,7 @@ class SlideShowDocumentBuilder:
 						continue
 					emittedRuns = True
 					runStart, runEnd = self._appendText(runText)
-					runHref = shapeHref
-					if not runHref:
-						try:
-							rAction = run.actionSettings(ppMouseClick)
-							if rAction.action == ppActionHyperlink:
-								runHref = rAction.hyperlink.address or rAction.hyperlink.subAddress
-						except comtypes.COMError:
-							pass
+					runHref = shapeHref or self._getHyperlinkTarget(run)
 					if runHref:
 						self._addSpan(
 							runStart,
@@ -2004,11 +2001,6 @@ class SlideShowDocumentBuilder:
 			if self._textLen > beforeLen:
 				return
 
-		if False: #zzz shape.hasTextFrame:
-			headingLevel = self._getHeadingLevel(shape)
-			self._processTextFrame(shape, headingLevel=headingLevel)
-			return
-
 		if shapeType == msoEmbeddedOLEObject:
 			try:
 				oleFormat = shape.OLEFormat
@@ -2056,24 +2048,8 @@ class SlideShowDocumentBuilder:
 				depth=1,
 			)
 
-	def zzz_build(self) -> SlideShowDocument:
-		# Sort shapes visually (top-to-bottom, left-to-right) when coordinates are available
-		shapes = list(self.ppContainer.shapes)
-		try:
-			shapes.sort(key=lambda s: (s.top, s.left))
-		except comtypes.COMError:
-			pass
-
-		for shape in shapes:
-			self._processShape(shape)
-
-		# Sort spans so outer containers (lower depth) come first at identical start offsets
-		self._spans.sort(key=lambda s: (s.start, s.depth, -s.end))
-		text = "".join(self._chunks).rstrip("\n")
-		return SlideShowDocument(text=text, spans=self._spans, tableCells=self._tableCells)
-
 	def build(self) -> SlideShowDocument:
- 		# Sort top-level shapes visually (top-to-bottom, left-to-right) when coordinates are available
+		# Sort top-level shapes visually (top-to-bottom, left-to-right) when coordinates are available
  		shapes = list(self.ppContainer.shapes)
  		try:
 	 		shapes.sort(key=lambda s: (s.top, s.left))
