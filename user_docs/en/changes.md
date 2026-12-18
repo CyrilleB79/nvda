@@ -17,6 +17,7 @@ Currently this setting is only supported in Microsoft Word. (#20922, @burrm)
   * New unassigned commands allow reviewing the previous and next spoken items in the history without moving the focus.
   * Pressing `NVDA+x` repeats the currently reviewed item, and pressing it twice displays it in a browseable window.
   * Pressing `NVDA+control+x` copies the currently reviewed item to the clipboard.
+  * A new command, bound to `NVDA+alt+x`, opens a dialog to search, inspect, and copy spoken items, or to clear the whole history.
 
 ### Changes
 

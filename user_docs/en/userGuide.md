@@ -743,7 +743,8 @@ Speech history lets you review, repeat, or copy text that NVDA has recently spok
 This is useful if you missed or misheard a spoken message, or if you want to refer back to previous speech output without repeating the original action.
 It can also serve as an alternative to using the review cursor when you want to copy text where the caret cannot be moved.
 
-Review commands allow you to step through individual items without opening a dialog, so the system caret and review cursor do not move.
+In the [Speech History dialog](#SpeechHistoryViewer), you can browse, filter, or copy recently spoken items, as well as clear the whole speech history.
+Alternatively, review commands allow you to step through individual items without opening this dialog, so the system caret and review cursor do not move.
 
 The following commands are available when speech history is enabled:
 
@@ -753,6 +754,7 @@ The following commands are available when speech history is enabled:
 |---|---|---|
 | Repeat last spoken information | `NVDA+x` | Repeats the currently reviewed item in speech history. Pressing twice displays it in a browseable window |
 | Copy last spoken information | `NVDA+control+x` | Copies the currently reviewed item in speech history to the clipboard |
+| Show speech history | `NVDA+alt+x` | Opens a dialog displaying recent spoken information |
 | Review the previous item in speech history | None | Moves to the previous item in speech history and reports it |
 | Review the next item in speech history | None | Moves to the next item in speech history and reports it |
 
@@ -761,9 +763,21 @@ The following commands are available when speech history is enabled:
 By default, speech history is configured to keep only the last spoken information in memory for privacy reasons.
 It may be configured to be completely disabled, i.e. no past spoken information kept in memory, or to keep more spoken items in memory.
 To configure it, go to the Speech history section in [Privacy and Security settings](#PrivacyAndSecuritySettings).
-To be able to step through speech history items without opening a browseable window, you also need to assign gestures to the review commands in the [Input Gestures dialog](#InputGestures).
+To be able to step through speech history items without opening the dialog, you also need to assign gestures to the review commands in the [Input Gestures dialog](#InputGestures).
 
-At any time, you can [clear the speech history](#SpeechHistoryClear) in [Privacy and Security settings](#PrivacyAndSecuritySettings).
+#### Speech History Dialog {#SpeechHistoryViewer}
+
+Pressing `NVDA+alt+x` opens the Speech History dialog, which displays recent spoken items from newest to oldest.
+The dialog contains the following controls:
+
+* Search: An edit field allowing you to filter the list of spoken items. Press `Enter` or move focus out of the field to apply the filter.
+* History list: A list displaying a single-line preview of matching spoken items. You can select one or multiple items.
+Navigating through this list does not record the reported items in speech history.
+* Item text field: A read-only multi-line text field showing the full text of the selected items in chronological order, allowing you to review or select and copy specific parts of the text.
+* Copy: Copies the text currently displayed in the item text field to the clipboard.
+* Clear history: Immediately removes all stored items from speech history and closes the dialog.
+* Refresh: Updates the list with any new items spoken while the dialog has been open.
+* Close: Closes the dialog.
 
 ## Navigating with NVDA {#NavigatingWithNVDA}
 
@@ -3014,10 +3028,6 @@ If disabled, only the last spoken information can be repeated or copied.
 ##### Maximum number of items to keep {#SpeechHistoryMaxSize}
 
 This option sets the maximum number of spoken items retained in speech history when the feature is enabled.
-
-##### Clear speech history {#SpeechHistoryClear}
-
-Pressing this button immediately clears all items currently stored in speech history.
 
 #### Vision {#VisionSettings}
 
