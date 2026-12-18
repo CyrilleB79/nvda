@@ -8,10 +8,11 @@
 from __future__ import annotations
 
 import weakref
-import wx
 
 import api
 import speech.history
+import wx
+
 from gui import guiHelper, nvdaControls
 from gui.contextHelp import ContextHelpMixin
 from gui.dpiScalingHelper import DpiScalingHelperMixinWithoutInit
@@ -197,17 +198,14 @@ class SpeechHistoryDialog(
 
 	def _updateSelectionText(self) -> None:
 		# _filteredHistory is ordered newest -> oldest; reverse sorted indices to display oldest -> newest.
-		selectedText = "\n".join(
-			self._filteredHistory[i].text for i in sorted(self._selection, reverse=True)
-		)
+		selectedText = "\n".join(self._filteredHistory[i].text for i in sorted(self._selection, reverse=True))
 		self._currentTextElement.SetValue(selectedText)
 
 	def _onSearch(self, evt: wx.Event) -> None:
 		query = self._searchTextField.GetValue().lower()
 		if query != self._curSearch:
 			index = self._historyList.GetFocusedItem()
-			if index < 0:
-				index = 0
+			index = max(index, 0)
 			self._searches[self._curSearch] = index
 			self._curSearch = query
 			self._doSearch(query)
