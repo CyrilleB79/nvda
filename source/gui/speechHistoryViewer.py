@@ -48,6 +48,14 @@ class SpeechHistoryDialog(
 		dialog.Show()
 		dialog.Raise()
 
+	@classmethod
+	def isHistoryListHandle(cls, hwnd: int) -> bool:
+		"""Return True if hwnd belongs to the currently open SpeechHistoryDialog's list control."""
+		instance = cls._instance() if cls._instance is not None else None
+		if instance is None or not instance._historyList:
+			return False
+		return instance._historyList.GetHandle() == hwnd
+
 	def __init__(self, parent: wx.Window):
 		if SpeechHistoryDialog._instance is not None and SpeechHistoryDialog._instance() is not None:
 			return

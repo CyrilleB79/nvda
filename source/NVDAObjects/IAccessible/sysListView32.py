@@ -1,5 +1,5 @@
 # A part of NonVisual Desktop Access (NVDA)
-# Copyright (C) 2006-2025 NV Access Limited, Peter Vágner, Leonard de Ruijter, Cyrille Bougot
+# Copyright (C) 2006-2026 NV Access Limited, Peter Vágner, Leonard de Ruijter, Cyrille Bougot
 # This file is covered by the GNU General Public License.
 # See the file COPYING for more details.
 
@@ -838,3 +838,24 @@ class ListItem(RowWithFakeNavigation, RowWithoutCellObjects, ListItemWithoutColu
 			ret = False
 		self._shouldDisableMultiColumn = ret
 		return ret
+
+	def _shouldSuppressSpeechHistory(self) -> bool:
+		from gui.speechHistoryViewer import SpeechHistoryDialog
+
+		return SpeechHistoryDialog.isHistoryListHandle(self.windowHandle)
+
+	def event_gainFocus(self):
+		import speech.history
+
+		if self._shouldSuppressSpeechHistory() and speech.history.speechHistoryBuffer is not None:
+			with speech.history.speechHistoryBuffer.ignoreSpeech():
+				return super().event_gainFocus()
+		return super().event_gainFocus()
+
+	def event_stateChange(self):
+		import speech.history
+
+		if self._shouldSuppressSpeechHistory() and speech.history.speechHistoryBuffer is not None:
+			with speech.history.speechHistoryBuffer.ignoreSpeech():
+				return super().event_stateChange()
+		return super().event_stateChange()
