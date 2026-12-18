@@ -654,6 +654,15 @@ class MainFrame(wx.Frame):
 		ProfilesDialog(mainFrame).Show()
 		self.postPopup()
 
+	def onSpeechHistoryCommand(self, evt: wx.CommandEvent | None) -> None:
+		from gui.speechHistoryViewer import SpeechHistoryDialog
+
+		self.prePopup()
+		try:
+			SpeechHistoryDialog.showOrFocus(self)
+		finally:
+			self.postPopup()
+
 
 class SysTrayIcon(wx.adv.TaskBarIcon):
 	def __init__(self, frame: MainFrame):

@@ -5673,6 +5673,26 @@ class GlobalCommands(ScriptableObject):
 			return
 		api.copyToClip(item.text, notify=True)
 
+	@script(
+		description=_(
+			# Translators: Input help mode message for the command to open the speech history dialog.
+			"Opens a dialog displaying recent spoken information.",
+		),
+		gesture="kb:NVDA+alt+x",
+		category=SCRCAT_SPEECH,
+	)
+	@gui.blockAction.when(gui.blockAction.Context.MODAL_DIALOG_OPEN)
+	def script_activateSpeechHistoryDialog(self, gesture: "inputCore.InputGesture") -> None:
+		if not config.conf["speechHistory"]["enabled"]:
+			ui.message(
+				_(
+					# Translators: Reported when trying to open speech history while it is disabled.
+					"Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings.",
+				),
+			)
+			return
+		wx.CallAfter(gui.mainFrame.onSpeechHistoryCommand, None)
+
 
 #: The single global commands instance.
 #: @type: L{GlobalCommands}

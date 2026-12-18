@@ -168,6 +168,28 @@ class SpeechHistoryAndLastSpokenInformation(unittest.TestCase):
 			globalCommands.commands.script_reviewNextItemInSpeechHistory(_FakeInputGesture())
 			message.assert_called_with("No next item")
 
+	def test_activateSpeechHistoryDialog_historyDisabled(self) -> None:
+		config.conf["speechHistory"]["enabled"] = False
+		with (
+			patch.object(globalCommands.ui, "message") as message,
+			patch.object(globalCommands.wx, "CallAfter") as callAfter,
+		):
+			globalCommands.commands.script_activateSpeechHistoryDialog(_FakeInputGesture())
+
+		message.assert_called_once_with(
+			"Speech history is disabled. To use it, enable it in the Privacy and Security category of NVDA Settings.",
+		)
+		callAfter.assert_not_called()
+
+	def test_activateSpeechHistoryDialog_historyEnabled(self) -> None:
+		with (
+			patch.object(globalCommands.wx, "CallAfter") as callAfter,
+			patch.object(globalCommands.gui, "mainFrame") as mainFrame,
+		):
+			globalCommands.commands.script_activateSpeechHistoryDialog(_FakeInputGesture())
+
+		callAfter.assert_called_once_with(mainFrame.onSpeechHistoryCommand, None)
+
 
 class ReviewCopyMarker(unittest.TestCase):
 	"""Tests review cursor select-then-copy marker handling."""
