@@ -1620,7 +1620,7 @@ class ReviewableSlideshowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 					try:
 						mathMl = info.getMathMl(span.field)
 						mathPres.interactWithMathMl(mathMl)
-					except (NotImplementedError, LookupError):
+					except NotImplementedError, LookupError:
 						pass
 					return True
 				if role == controlTypes.Role.LINK:
