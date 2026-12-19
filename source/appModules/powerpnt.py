@@ -1496,7 +1496,7 @@ class SlideShowElementsListDialog(ElementsListDialog):
 	ELEMENT_TYPES = tuple(et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading"))
 
 
-class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
+class ReviewableSlideshowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	"""A BrowseMode TreeInterceptor for Slide show content supporting quick navigation and table navigation."""
 
 	TextInfo = SlideShowTreeInterceptorTextInfo
@@ -2080,7 +2080,7 @@ class SlideShowDocumentBuilder:
 class SlideShowWindow(PaneClassDC):
 	_lastSlideChangeID = None
 
-	treeInterceptorClass = SlideShowTreeInterceptor
+	treeInterceptorClass = ReviewableSlideshowTreeInterceptor
 	notesMode = False  #: If true then speaker notes will be exposed as this object's basicText, rather than the actual slide content.
 
 	def _get_name(self):
