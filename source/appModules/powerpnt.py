@@ -1357,15 +1357,17 @@ class NotesTextFrame(TextFrame):
 @dataclass
 class ControlSpan:
 	"""Represents a semantic control field spanning [start, end) in a SlideShowDocument."""
+
 	start: int
 	end: int
 	field: textInfos.ControlField
-	depth: int = 0  # Nesting level: outer containers (e.g. TABLE) have lower depth than inner ones 
+	depth: int = 0  # Nesting level: outer containers (e.g. TABLE) have lower depth than inner ones
 
 
 @dataclass
 class SlideShowDocument:
 	"""Structured representation of a slide or notes page for browse mode navigation."""
+
 	text: str
 	spans: list[ControlSpan] = field(default_factory=list)
 	# Maps tableID -> {(row, col): ControlSpan} for O(1) cell lookup during table navigation
