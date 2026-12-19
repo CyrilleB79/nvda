@@ -1379,6 +1379,9 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	def _getCaretOffset(self) -> int:
 		return getattr(self.obj, "_caretOffset", 0)
 
+	def _setCaretOffset(self, offset: int) -> None:
+		return self._setSelectionOffsets(offset, offset)
+
 	def _getSelectionOffsets(self) -> tuple[int, int]:
 		return getattr(self.obj, "_selectionOffsets", (0, 0))
 
@@ -1405,6 +1408,19 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	def _get_focusableNVDAObjectAtStart(self):
 		return self.obj.rootNVDAObject
 
+	def _getEnclosingFields(self, doc: SlideShowDocument, offset: int) -> textInfos.TextInfo.TextWithFieldsT:
+		enclosing = [s for s in doc.spans if s.start <= offset < s.end]
+		enclosing.sort(key=lambda s: (s.depth, s.start))
+		out: textInfos.TextInfo.TextWithFieldsT = []
+		for span in enclosing:
+			fieldCopy = textInfos.ControlField(span.field)
+			if span.start == offset:
+				fieldCopy["_startOfNode"] = True
+			out.append(textInfos.FieldCommand("controlStart", fieldCopy))
+		for _span in reversed(enclosing):
+			out.append(textInfos.FieldCommand("controlEnd", None))
+		return out
+
 	def getTextWithFields(self, formatConfig: dict | None = None) -> textInfos.TextInfo.TextWithFieldsT:
 		doc = self.obj.rootNVDAObject.slideDocument
 		text = doc.text
@@ -1413,19 +1429,8 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 		if startOffset > endOffset:
 			return []
-
 		if startOffset == endOffset:
-			enclosing = [s for s in doc.spans if s.start <= startOffset < s.end]
-			enclosing.sort(key=lambda s: (s.depth, s.start))
-			out: textInfos.TextInfo.TextWithFieldsT = []
-			for span in enclosing:
-				fieldCopy = textInfos.ControlField(span.field)
-				if span.start == startOffset:
-					fieldCopy["_startOfNode"] = True
-				out.append(textInfos.FieldCommand("controlStart", fieldCopy))
-			for _span in reversed(enclosing):
-				out.append(textInfos.FieldCommand("controlEnd", None))
-			return out
+			return self._getEnclosingFields(doc, startOffset)
 
 		events: list[tuple[int, bool, int, textInfos.ControlField | None]] = []
 		for span in doc.spans:
@@ -1441,7 +1446,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 		events.sort(key=lambda e: (e[0], e[1], e[2]))
 
-		out = []
+		out: textInfos.TextInfo.TextWithFieldsT = []
 		curOffset = startOffset
 		for evOffset, isStart, _order, field in events:
 			if evOffset > curOffset:
@@ -1702,6 +1707,43 @@ class SlideShowDocumentBuilder:
 			pass
 		return None
 
+	def _appendParagraphRuns(self, paragraph: Any, fallbackText: str, shapeHref: str | None) -> None:
+		emittedRuns = False
+		try:
+			runs = list(paragraph.runs())
+		except comtypes.COMError:
+			runs = []
+
+		for run in runs:
+			try:
+				runText = run.text.replace("\x0b", "\n").replace("\r", "\n")
+			except comtypes.COMError:
+				continue
+			if run is runs[-1]:
+				runText = runText.rstrip("\n")
+			if not runText:
+				continue
+			emittedRuns = True
+			runStart, runEnd = self._appendText(runText)
+			runHref = shapeHref or self._getHyperlinkTarget(run)
+			if runHref:
+				self._addSpan(
+					runStart,
+					runEnd,
+					textInfos.ControlField(role=controlTypes.Role.LINK, value=runHref),
+					depth=3,
+				)
+
+		if not emittedRuns:
+			textStart, textEnd = self._appendText(fallbackText)
+			if shapeHref:
+				self._addSpan(
+					textStart,
+					textEnd,
+					textInfos.ControlField(role=controlTypes.Role.LINK, value=shapeHref),
+					depth=3,
+				)
+
 	def _processTextFrame(self, shape, headingLevel: int | None = None):
 		try:
 			paragraphs = shape.textFrame.textRange.paragraphs()
@@ -1709,7 +1751,6 @@ class SlideShowDocumentBuilder:
 			return
 
 		shapeHref = self._getHyperlinkTarget(shape)
-
 		inList = False
 		listStart = 0
 
@@ -1753,46 +1794,7 @@ class SlideShowDocumentBuilder:
 			itemStart = self._textLen
 			if bulletText:
 				self._appendText(bulletText + " ")
-
-			# Walk runs inside the paragraph to detect run-level hyperlinks accurately
-			emittedRuns = False
-			try:
-				runs = list(p.runs())
-			except comtypes.COMError:
-				runs = []
-
-			if runs:
-				for run in runs:
-					try:
-						runText = run.text.replace("\x0b", "\n").replace("\r", "\n")
-					except comtypes.COMError:
-						continue
-					# Strip trailing paragraph newline on the last run
-					if run is runs[-1]:
-						runText = runText.rstrip("\n")
-					if not runText:
-						continue
-					emittedRuns = True
-					runStart, runEnd = self._appendText(runText)
-					runHref = shapeHref or self._getHyperlinkTarget(run)
-					if runHref:
-						self._addSpan(
-							runStart,
-							runEnd,
-							textInfos.ControlField(role=controlTypes.Role.LINK, value=runHref),
-							depth=3,
-						)
-
-			if not emittedRuns:
-				textStart, textEnd = self._appendText(text)
-				if shapeHref:
-					self._addSpan(
-						textStart,
-						textEnd,
-						textInfos.ControlField(role=controlTypes.Role.LINK, value=shapeHref),
-						depth=3,
-					)
-
+			self._appendParagraphRuns(p, text, shapeHref)
 			itemEnd = self._textLen
 			self._appendNewline()
 
@@ -1819,6 +1821,55 @@ class SlideShowDocumentBuilder:
 				depth=1,
 			)
 
+	def _scanTableCells(
+		self,
+		table: Any,
+		rowCount: int,
+		colCount: int,
+	) -> dict[tuple[int, int], tuple[Any, int, int]]:
+		cellGrid: dict[tuple[int, int], Any] = {}
+		for r in range(1, rowCount + 1):
+			for c in range(1, colCount + 1):
+				try:
+					cellGrid[(r, c)] = table.cell(r, c).shape
+				except comtypes.COMError:
+					pass
+
+		def _isSameMergedCell(shapeA: Any, shapeB: Any) -> bool:
+			if shapeA is None or shapeB is None:
+				return False
+			try:
+				return bool(shapeA == shapeB)
+			except comtypes.COMError:
+				return False
+
+		visitedCoords: set[tuple[int, int]] = set()
+		mergedCells: dict[tuple[int, int], tuple[Any, int, int]] = {}
+		for r in range(1, rowCount + 1):
+			for c in range(1, colCount + 1):
+				if (r, c) in visitedCoords:
+					continue
+				cellShape = cellGrid.get((r, c))
+				if cellShape is None:
+					continue
+				colSpan = 1
+				while c + colSpan <= colCount and _isSameMergedCell(
+					cellShape,
+					cellGrid.get((r, c + colSpan)),
+				):
+					colSpan += 1
+				rowSpan = 1
+				while r + rowSpan <= rowCount and _isSameMergedCell(
+					cellShape,
+					cellGrid.get((r + rowSpan, c)),
+				):
+					rowSpan += 1
+				for dr in range(rowSpan):
+					for dc in range(colSpan):
+						visitedCoords.add((r + dr, c + dc))
+				mergedCells[(r, c)] = (cellShape, rowSpan, colSpan)
+		return mergedCells
+
 	def _processTable(self, shape):
 		try:
 			table = shape.table
@@ -1841,53 +1892,17 @@ class SlideShowDocumentBuilder:
 		self._tableCells[tableID] = {}
 		tableStart = self._textLen
 
-		# Fetch cell shapes without touching broken properties like cellShape.id
-		cellGrid: dict[tuple[int, int], Any] = {}
-		for r in range(1, rowCount + 1):
-			for c in range(1, colCount + 1):
-				try:
-					cellGrid[(r, c)] = table.cell(r, c).shape
-				except comtypes.COMError:
-					pass
-
-		def _isSameMergedCell(shapeA: Any, shapeB: Any) -> bool:
-			if shapeA is None or shapeB is None:
-				return False
-			try:
-				return bool(shapeA == shapeB)
-			except comtypes.COMError:
-				return False
-
-		visitedCoords: set[tuple[int, int]] = set()
+		mergedCells = self._scanTableCells(table, rowCount, colCount)
 		colHeaders: dict[int, str] = {}
 		rowHeaders: dict[int, str] = {}
 
 		for r in range(1, rowCount + 1):
 			rowStart = self._textLen
 			for c in range(1, colCount + 1):
-				if (r, c) in visitedCoords:
+				entry = mergedCells.get((r, c))
+				if entry is None:
 					continue
-				cellShape = cellGrid.get((r, c))
-				if cellShape is None:
-					continue
-
-				# Detect horizontal and vertical merge spans
-				colSpan = 1
-				while c + colSpan <= colCount and _isSameMergedCell(
-					cellShape,
-					cellGrid.get((r, c + colSpan)),
-				):
-					colSpan += 1
-				rowSpan = 1
-				while r + rowSpan <= rowCount and _isSameMergedCell(
-					cellShape,
-					cellGrid.get((r + rowSpan, c)),
-				):
-					rowSpan += 1
-
-				for dr in range(rowSpan):
-					for dc in range(colSpan):
-						visitedCoords.add((r + dr, c + dc))
+				cellShape, rowSpan, colSpan = entry
 
 				cellStart = self._textLen
 				try:
