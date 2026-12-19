@@ -1356,24 +1356,26 @@ class NotesTextFrame(TextFrame):
 
 @dataclass
 class ControlSpan:
+	"""Represents a semantic control field spanning [start, end) in a SlideShowDocument."""
 	start: int
 	end: int
 	field: textInfos.ControlField
-	depth: int = 0  # Used to ensure outer containers (e.g. TABLE) open before inner ones (TABLECELL)
+	depth: int = 0  # Nesting level: outer containers (e.g. TABLE) have lower depth than inner ones 
 
 
 @dataclass
 class SlideShowDocument:
+	"""Structured representation of a slide or notes page for browse mode navigation."""
 	text: str
 	spans: list[ControlSpan] = field(default_factory=list)
-	# Maps tableID -> {(row, col): ControlSpan} for fast Ctrl+Alt+Arrow table navigation
+	# Maps tableID -> {(row, col): ControlSpan} for O(1) cell lookup during table navigation
 	tableCells: dict[int, dict[tuple[int, int], ControlSpan]] = field(default_factory=dict)
 
 
 class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 	"""The TextInfo for Slide Show treeInterceptors. Reads structured spans from slideDocument."""
 
-	def _getStoryText(self):
+	def _getStoryText(self) -> str:
 		return self.obj.rootNVDAObject.slideDocument.text
 
 	def _getCaretOffset(self) -> int:
@@ -1404,6 +1406,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 		return self.obj.rootNVDAObject
 
 	def _getEnclosingFields(self, doc: SlideShowDocument, offset: int) -> textInfos.TextInfo.TextWithFieldsT:
+		"""Returns nested controlStart/controlEnd commands for all spans covering a collapsed caret."""
 		enclosing = [s for s in doc.spans if s.start <= offset < s.end]
 		enclosing.sort(key=lambda s: (s.depth, s.start))
 		out: textInfos.TextInfo.TextWithFieldsT = []
@@ -1427,6 +1430,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 		if startOffset == endOffset:
 			return self._getEnclosingFields(doc, startOffset)
 
+		# Convert intersecting spans into boundary events so nested fields open outside-in and close inside-out
 		events: list[tuple[int, bool, int, textInfos.ControlField | None]] = []
 		for span in doc.spans:
 			if span.end <= startOffset or span.start >= endOffset:
@@ -1458,6 +1462,7 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 		return out
 
 	def _getLinkDataAtCaretPosition(self) -> _LinkData | None:
+		"""Returns the link text and target URL/slide for NVDA+K when the caret is on a link."""
 		offset = self._getCaretOffset()
 		doc = self.obj.rootNVDAObject.slideDocument
 		for span in reversed(doc.spans):
@@ -1484,6 +1489,8 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 
 
 class SlideShowElementsListDialog(ElementsListDialog):
+	"""Elements list dialog restricted to element types supported in PowerPoint slide shows."""
+
 	ELEMENT_TYPES = tuple(et for et in ElementsListDialog.ELEMENT_TYPES if et[0] in ("link", "heading"))
 
 
@@ -1498,7 +1505,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	def __contains__(self, obj):
 		return isinstance(obj, Window) and obj.windowHandle == self.rootNVDAObject.windowHandle
 
-	def scrollIntoView(self):
+	def scrollIntoView(self) -> None:
 		pass
 
 	def reportNewSlide(self, suppressSayAll: bool = False):
@@ -1541,6 +1548,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 		direction: str = "next",
 		pos: textInfos.TextInfo | None = None,
 	):
+		"""Yields TextInfoQuickNavItem objects matching nodeType in the requested direction."""
 		requiredLevel = None
 		if nodeType.startswith("heading") and nodeType[7:].isdigit():
 			requiredLevel = int(nodeType[7:])
@@ -1596,6 +1604,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	# --- Link Activation & Slideshow Gestures ---
 
 	def _activatePosition(self, info: textInfos.TextInfo | None = None) -> bool:
+		"""Activates a math object or hyperlink at info; returns False if nothing was activated."""
 		if info is None:
 			info = self.selection
 		offset = info._startOffset
@@ -1618,6 +1627,7 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 						try:
 							os.startfile(href)
 						except OSError:
+							# Internal PowerPoint slide links use "slideID,slideIndex,slideTitle"
 							parts = href.split(",")
 							if len(parts) >= 2 and parts[1].isdigit():
 								self.rootNVDAObject.ppObjectModel.view.gotoSlide(int(parts[1]))
@@ -1655,6 +1665,8 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 
 
 class SlideShowDocumentBuilder:
+	"""Builds a SlideShowDocument by traversing PowerPoint COM shapes on a slide or notes page."""
+
 	def __init__(self, ppContainer):
 		self.ppContainer = ppContainer
 		self._chunks: list[str] = []
@@ -1669,11 +1681,11 @@ class SlideShowDocumentBuilder:
 		self._textLen += len(text)
 		return start, self._textLen
 
-	def _appendNewline(self):
+	def _appendNewline(self) -> None:
 		if self._textLen > 0 and not self._chunks[-1].endswith("\n"):
 			self._appendText("\n")
 
-	def _addSpan(self, start: int, end: int, controlField: textInfos.ControlField, depth: int = 0):
+	def _addSpan(self, start: int, end: int, controlField: textInfos.ControlField, depth: int = 0) -> None:
 		if end > start:
 			self._spans.append(ControlSpan(start=start, end=end, field=controlField, depth=depth))
 
@@ -1736,7 +1748,8 @@ class SlideShowDocumentBuilder:
 					depth=3,
 				)
 
-	def _processTextFrame(self, shape, headingLevel: int | None = None):
+	def _processTextFrame(self, shape, headingLevel: int | None = None) -> None:
+		"""Extracts paragraphs, bulleted/numbered lists, headings, and hyperlinks from a shape's text frame."""
 		try:
 			paragraphs = shape.textFrame.textRange.paragraphs()
 		except comtypes.COMError:
@@ -1819,6 +1832,7 @@ class SlideShowDocumentBuilder:
 		rowCount: int,
 		colCount: int,
 	) -> dict[tuple[int, int], tuple[Any, int, int]]:
+		"""Pre-scans table cells to compute (rowSpan, colSpan) and skip duplicate references from merged cells."""
 		cellGrid: dict[tuple[int, int], Any] = {}
 		for r in range(1, rowCount + 1):
 			for c in range(1, colCount + 1):
@@ -1862,7 +1876,9 @@ class SlideShowDocumentBuilder:
 				mergedCells[(r, c)] = (cellShape, rowSpan, colSpan)
 		return mergedCells
 
-	def _processTable(self, shape):
+	def _processTable(self, shape) -> None:
+		"""Extracts table structure, merged cell spans, and row/column header text into ControlSpans."""
+
 		try:
 			table = shape.table
 			rowCount = table.rows.count
@@ -1978,7 +1994,7 @@ class SlideShowDocumentBuilder:
 			depth=1,
 		)
 
-	def _processShape(self, shape):
+	def _processShape(self, shape) -> None:
 		try:
 			shapeType = shape.type
 		except comtypes.COMError:
