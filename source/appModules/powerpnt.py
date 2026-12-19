@@ -1397,11 +1397,6 @@ class SlideShowTreeInterceptorTextInfo(NVDAObjectTextInfo):
 			raise LookupError("Object is off screen, invisible or has no location")
 		return [self.obj.rootNVDAObject.location]
 
-	def _getOffsetsFromNVDAObject(self, obj):
-		if obj == self.obj.rootNVDAObject:
-			return (0, self._getStoryLength())
-		raise LookupError
-
 	def _get_NVDAObjectAtStart(self):
 		return self.obj.rootNVDAObject
 
@@ -1496,9 +1491,6 @@ class SlideShowTreeInterceptor(BrowseModeDocumentTreeInterceptor):
 	"""A BrowseMode TreeInterceptor for Slide show content supporting quick navigation and table navigation."""
 
 	TextInfo = SlideShowTreeInterceptorTextInfo
-
-	def _getInitialCaretPos(self):
-		return textInfos.POSITION_FIRST
 
 	def _get_isAlive(self):
 		return winUser.isWindow(self.rootNVDAObject.windowHandle)
